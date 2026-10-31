@@ -2,7 +2,9 @@
 rules for fetching art, and the daemon keeping the lantern on them."""
 
 import asyncio
+import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -60,6 +62,50 @@ def test_a_symlinked_theme_file_is_refused(state, tmp_path):
     theme.mkdir(parents=True)
     (tmp_path / "elsewhere.toml").write_text(THEME)
     os.symlink(tmp_path / "elsewhere.toml", theme / "colors.toml")
+    assert ambient.theme_palette() is None
+
+
+WAL = {
+    "special": {"background": "#1a1b26", "foreground": "#c0caf5"},
+    "colors": {f"color{i}": c for i, c in enumerate(
+        ["#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#a9b1d6",
+         "#414868", "#ff899d", "#9fe044", "#faba4a", "#8db0ff", "#c7a9ff", "#a4daff", "#c0caf5"]
+    )},
+}
+
+
+def write_wal(data=WAL):
+    wal = Path(os.environ["XDG_CACHE_HOME"]) / "wal"
+    wal.mkdir(parents=True, exist_ok=True)
+    (wal / "colors.json").write_text(json.dumps(data) if not isinstance(data, str) else data)
+
+
+def test_without_omarchy_the_palette_comes_from_pywal(state):
+    write_wal()
+    palette = ambient.theme_palette()
+    assert palette and len(palette) <= 3
+    # No accent in pywal's file: its bright blue leads.
+    assert abs(hue(palette[0]) - hue("#8db0ff")) < 8
+
+
+def test_an_omarchy_theme_wins_over_pywal(state):
+    write_wal()
+    write_theme(state)
+    assert abs(hue(ambient.theme_palette()[0]) - hue("#e68e0d")) < 6
+
+
+def test_parse_wal_takes_only_hex_colours_it_knows():
+    data = {"colors": {"color4": "#7AA2F7", "color12": "blue", "color5": "#bb9af7\n", "color0": "#000000"}}
+    assert ambient.parse_wal(json.dumps(data)) == {"blue": "#7aa2f7"}
+    assert ambient.parse_wal("not json") == {}
+    assert ambient.parse_wal("[1, 2]") == {}
+
+
+def test_a_symlinked_wal_file_is_refused(state, tmp_path):
+    wal = Path(os.environ["XDG_CACHE_HOME"]) / "wal"
+    wal.mkdir(parents=True)
+    (tmp_path / "elsewhere.json").write_text(json.dumps(WAL))
+    os.symlink(tmp_path / "elsewhere.json", wal / "colors.json")
     assert ambient.theme_palette() is None
 
 

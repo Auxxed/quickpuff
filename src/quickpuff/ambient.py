@@ -1,12 +1,13 @@
-"""Lantern colours from the desktop: the Omarchy theme, or the album art of
-what's playing.
+"""Lantern colours from the desktop: the Omarchy theme (or pywal's, away
+from Omarchy), or the album art of what's playing.
 
 Both end up as a short palette of LED-friendly colours (bright, saturated,
 distinct in hue) that the daemon puts on the Peak's lantern. Nothing here
 writes to the Peak.
 
-The theme palette comes from the theme's colors.toml, read with the same
-bounded, no-symlink read as QuickPuff's own files. Album art comes from the
+The theme palette comes from the theme's colors.toml, or failing that from
+pywal's colors.json, read with the same bounded, no-symlink read as
+QuickPuff's own files. Album art comes from the
 media player over MPRIS: a file the player wrote locally, or an image on one
 of a few known cover-art hosts, fetched over HTTPS with no redirects and a
 size cap. It's decoded to a tiny thumbnail by ffmpeg (run bounded, fed through
@@ -17,6 +18,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import ssl
 import urllib.parse
 import urllib.request
@@ -24,11 +26,12 @@ from pathlib import Path
 from typing import Any
 
 from . import moods
-from .paths import RefusedFile, read_bytes_bounded
+from .paths import RefusedFile, loads_json, read_bytes_bounded
 from .proc import run_bounded
 
 FFMPEG = "/usr/bin/ffmpeg"
 THEME_MAX_BYTES = 64 * 1024
+HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 ART_MAX_BYTES = 4 * 1024 * 1024
 ART_TIMEOUT_S = 6.0
 THUMB = 24
@@ -51,6 +54,29 @@ def theme_dir() -> Path:
     state = os.environ.get("XDG_STATE_HOME") or ""
     base = Path(state) if state.startswith("/") else Path.home() / ".local/state"
     return base / "omarchy/current/theme"
+
+
+def wal_path() -> Path:
+    cache = os.environ.get("XDG_CACHE_HOME") or ""
+    base = Path(cache) if cache.startswith("/") else Path.home() / ".cache"
+    return base / "wal/colors.json"
+
+
+# pywal names the sixteen terminal colours by number; these are the ones the
+# theme keys mean.
+WAL_KEYS = {
+    "red": "color1",
+    "green": "color2",
+    "yellow": "color3",
+    "blue": "color4",
+    "magenta": "color5",
+    "cyan": "color6",
+    "bright_red": "color9",
+    "bright_green": "color10",
+    "bright_blue": "color12",
+    "bright_magenta": "color13",
+    "bright_cyan": "color14",
+}
 
 
 def _lch(hex_color: str) -> list[float]:
@@ -102,16 +128,45 @@ def parse_theme(text: str) -> dict[str, str]:
     return colors
 
 
-def theme_palette(directory: Path | None = None) -> list[str] | None:
-    """The current Omarchy theme's accent, plus up to two more of its colours
-    that stand apart from it, ready for the lantern. None without a theme."""
+def parse_wal(text: str) -> dict[str, str]:
+    """The theme keys out of a pywal colors.json."""
+    try:
+        data = loads_json(text)
+    except ValueError:
+        return {}
+    numbered = data.get("colors") if isinstance(data, dict) else None
+    if not isinstance(numbered, dict):
+        return {}
+    colors = {}
+    for key, wal in WAL_KEYS.items():
+        value = numbered.get(wal)
+        if isinstance(value, str) and HEX_COLOR.fullmatch(value):
+            colors[key] = value.lower()
+    return colors
+
+
+def theme_colors(directory: Path | None = None) -> dict[str, str] | None:
+    """The theme's named colours: Omarchy's colors.toml, else (when not
+    pointed at a directory) pywal's colors.json. None without either."""
     try:
         raw = read_bytes_bounded((directory or theme_dir()) / "colors.toml", THEME_MAX_BYTES)
+        if raw is not None:
+            return parse_theme(raw.decode("utf-8", "replace"))
+        if directory is None:
+            raw = read_bytes_bounded(wal_path(), THEME_MAX_BYTES)
+            if raw is not None:
+                return parse_wal(raw.decode("utf-8", "replace"))
     except RefusedFile:
+        pass
+    return None
+
+
+def theme_palette(directory: Path | None = None) -> list[str] | None:
+    """The current theme's accent, plus up to two more of its colours that
+    stand apart from it, ready for the lantern. None without a theme."""
+    colors = theme_colors(directory)
+    if colors is None:
         return None
-    if raw is None:
-        return None
-    colors = parse_theme(raw.decode("utf-8", "replace"))
     ordered = ([colors["accent"]] if "accent" in colors else []) + [colors[k] for k in THEME_KEYS if k in colors]
     palette = _distinct([(0.0, c) for c in ordered], min_chroma=18.0, min_gap=40.0)
     return palette or None

@@ -60,6 +60,44 @@ async def call(cmd: str, args: dict | None = None, timeout: float = 30.0) -> Any
         ) from exc
 
 
+DESK_LABELS = {
+    "oled": ("Keyboard OLED", "counts down the heat-up", "SteelSeries OLED"),
+    "lights": ("Room lights", "flash the profile's colour when it's ready", "Lights"),
+    "tv": ("TV", "says when it's ready, if it's on", "TV Remote"),
+}
+
+
+def print_desk(desk: dict) -> None:
+    for key, (name, does, plugin) in DESK_LABELS.items():
+        entry = desk.get(key) if isinstance(desk.get(key), dict) else {}
+        if not entry.get("installed"):
+            state = f"needs the {plugin} plugin"
+        else:
+            state = "on " if entry.get("on") else "off"
+        print(f"{key:<7} {state:<3}  {name} {does}" if entry.get("installed") else f"{key:<7} {state}")
+
+
+async def watch_command(waybar: bool) -> int:
+    """One line per change until interrupted. Waybar reads a module's lines
+    as they come, so it follows the Peak with no polling of its own."""
+    from .watch import statuses
+
+    if _start_daemon:
+        try:
+            _ensure()
+        except SystemExit as exc:
+            # Keep going: the feed shows the daemon as gone and retries.
+            print(exc, file=sys.stderr)
+    last = None
+    async for data in statuses():
+        data = data or {"connected": False}
+        line = waybar_json(data) if waybar else json.dumps(data, default=str)
+        if line != last:
+            print(line, flush=True)
+            last = line
+    return 0
+
+
 def print_sessions(result: dict, units: str = "F") -> None:
     from datetime import datetime
 
@@ -317,6 +355,10 @@ def _battery_glyph(percent: int, plugged: bool) -> str:
 
 
 def print_waybar(data: dict) -> None:
+    print(waybar_json(data))
+
+
+def waybar_json(data: dict) -> str:
     # Read here rather than taken from the daemon, for the same reason as in
     # print_status; waybar ignores the extra key.
     ui = ui_settings()
@@ -377,17 +419,15 @@ def print_waybar(data: dict) -> None:
         if css == "idle":
             # A wrench, not the word: "clean 65%" reads as "65% clean".
             css, text = "clean", f"{battery_text} \uf0ad"
-    print(
-        json.dumps(
-            {
-                "text": text,
-                "tooltip": tooltip,
-                "class": css,
-                "alt": state,
-                "percentage": battery,
-                "ui": ui,
-            }
-        )
+    return json.dumps(
+        {
+            "text": text,
+            "tooltip": tooltip,
+            "class": css,
+            "alt": state,
+            "percentage": battery,
+            "ui": ui,
+        }
     )
 
 
@@ -494,6 +534,8 @@ async def async_main(argv: list[str] | None = None) -> int:
     sub.add_parser("status")
     sub.add_parser("refresh")
     sub.add_parser("waybar", help="One-shot status JSON for the bar widget")
+    watch = sub.add_parser("watch", help="Stay connected and print the status as JSON each time it changes")
+    watch.add_argument("--waybar", action="store_true", help="Print Waybar custom-module lines instead (see the README)")
     sub.add_parser("stats", help="Dab telemetry: today/week/month/year + lifetime")
     sub.add_parser("sync", help="Pull usage history from the Peak's own log")
     sub.add_parser("faults", help="Heater, battery and pairing faults the Peak recorded")
@@ -584,6 +626,12 @@ async def async_main(argv: list[str] | None = None) -> int:
 
     qtip = sub.add_parser("qtip", help="Q-tip reminder notification after each dab")
     qtip.add_argument("action", choices=["on", "off"])
+    desk = sub.add_parser(
+        "desk",
+        help="The rest of the desk: the keyboard OLED counts down the heat-up, the room lights flash and the TV says when it's ready",
+    )
+    desk.add_argument("target", nargs="?", choices=["oled", "lights", "tv"])
+    desk.add_argument("action", nargs="?", choices=["on", "off"])
     surprise = sub.add_parser("surprise", help="Give the profile you used a new light after each session")
     surprise.add_argument("action", choices=["on", "off"])
 
@@ -599,7 +647,7 @@ async def async_main(argv: list[str] | None = None) -> int:
     wrapped.add_argument("period", choices=["month", "year", "all"], nargs="?", default="month")
     wrapped.add_argument("--show", action="store_true", help="Play it on screen as an animated recap (saves the card to ~/Pictures/Puffco Wrapped)")
 
-    theme_light = sub.add_parser("theme-light", help="Light the lantern in your Omarchy theme's colours, and follow theme changes")
+    theme_light = sub.add_parser("theme-light", help="Light the lantern in your desktop theme's colours (Omarchy, or pywal), and follow theme changes")
     theme_light.add_argument("action", choices=["on", "off"])
 
     visualizer = sub.add_parser("visualizer", help="The lantern dances to what's playing: the Peak's own animation at the music's tempo")
@@ -737,6 +785,8 @@ async def async_main(argv: list[str] | None = None) -> int:
             # call() says "not running" by exiting; the bar still wants its JSON.
             data = {"connected": False}
         print_waybar(data)
+    elif cmd == "watch":
+        return await watch_command(args.waybar)
     elif cmd == "stats":
         print_stats(await call("stats", timeout=10), raw)
     elif cmd == "sync":
@@ -893,6 +943,17 @@ async def async_main(argv: list[str] | None = None) -> int:
     elif cmd == "qtip":
         await call("set_qtip_reminder", {"enable": args.action == "on"})
         print_status(await call("status"), raw)
+    elif cmd == "desk":
+        if args.target and args.action:
+            result = await call("set_desk", {"target": args.target, "enable": args.action == "on"})
+        elif args.target:
+            raise SystemExit(f"Say on or off: quickpuff desk {args.target} on")
+        else:
+            result = {"desk": (await call("status")).get("desk") or {}}
+        if raw:
+            print(json.dumps(result, indent=2))
+        else:
+            print_desk(result["desk"])
     elif cmd == "surprise":
         result = await call("set_surprise", {"enable": args.action == "on"})
         print(json.dumps(result) if raw else f"Surprise me: {args.action}")

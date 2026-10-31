@@ -38,6 +38,8 @@ def test_help_builds_for_every_command(capsys):
         "motion",
         "sounds",
         "overlay-screen",
+        "desk",
+        "watch",
     ],
 )
 def test_each_subcommand_help_formats(command, capsys):

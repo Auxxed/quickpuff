@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from . import __version__, ambient, audit, beat, bluez, demo, faults, history, ramps
+from . import __version__, ambient, audit, beat, bluez, demo, desk, faults, history, ramps
 from .ble import LoraxError, PuffcoBLE
 from .constants import PROFILE_COUNT, OperatingState
 from .paths import (
@@ -215,6 +215,7 @@ LOCAL_COMMANDS = frozenset(
         "recap",
         "set_qtip_reminder",
         "set_surprise",
+        "set_desk",
         "set_theme_light",
         "set_ramp",
         "set_music_light",
@@ -565,6 +566,8 @@ class QuickPuffDaemon:
         self.theme_light = _as_bool(load_config().get("theme_light"))
         self.music_light = _as_bool(load_config().get("music_light"))
         self.visualizer = _as_bool(load_config().get("visualizer"))
+        # The keyboard OLED, the room lights and the TV, as other plugins.
+        self.desk = desk.Desk(load_config().get("desk"), self._spawn)
         self._beats = beat.BeatTracker()
         self._tempo_lock = beat.TempoLock()
         self._tempo_track = ""
@@ -623,6 +626,7 @@ class QuickPuffDaemon:
         self.status["surprise_light"] = self.surprise_light
         self.status.update(self._ambient_fields())
         self.status.update(self._ramp_fields())
+        self.status.update(self.desk.fields())
         self.status["daily_limit"] = self.daily_limit
         self.status["weekly_recap"] = self.weekly_recap
         self._refresh_device_fields()
@@ -740,6 +744,7 @@ class QuickPuffDaemon:
         snap["surprise_light"] = self.surprise_light
         snap.update(self._ambient_fields())
         snap.update(self._ramp_fields())
+        snap.update(self.desk.fields())
         snap["daily_limit"] = self.daily_limit
         snap["weekly_recap"] = self.weekly_recap
         snap["saved_lights"] = saved_lights.listing(self._family())
@@ -877,6 +882,8 @@ class QuickPuffDaemon:
         if event == "status" and self._demo is not None:
             # Whatever changed, a demo is playing: send its frame instead.
             data = self._status_out()
+        if event == "status" and isinstance(data, dict):
+            self.desk.observe(data)
         await self._broadcast({"event": event, "data": data})
 
     async def _connect(self, device_name: str | None, device_mac: str | None, **options: bool) -> dict:
@@ -1107,6 +1114,7 @@ class QuickPuffDaemon:
         self.status["surprise_light"] = self.surprise_light
         self.status.update(self._ambient_fields())
         self.status.update(self._ramp_fields())
+        self.status.update(self.desk.fields())
         self.status["daily_limit"] = self.daily_limit
         self.status["weekly_recap"] = self.weekly_recap
         self._refresh_device_fields()
@@ -1783,6 +1791,7 @@ class QuickPuffDaemon:
         """A demo passes its own Peak and target; a real cycle reads them here."""
         title = f"{name or self._peak_name()} is ready"
         body = "At temperature. Your session has started."
+        toast = title
         if temp_f is None:
             temp_f = self._cycle_meta().get("temp_f")
         if temp_f is not None:
@@ -1793,6 +1802,8 @@ class QuickPuffDaemon:
                 else f"{round(float(temp_f))}°F"
             )
             body = f"At {temp}. Your session has started."
+            toast = f"{title} · {temp}"
+        self.desk.ready(toast, desk.profile_color(self._status_out()))
         await self._broadcast_event("notify", {"title": title, "body": body})
         if load_config().get("notify_ready", True):
             self._desktop_notify(title, body)
@@ -2226,6 +2237,15 @@ class QuickPuffDaemon:
                     log.info("Lantern has its own light back")
         self._ambient_applied = wanted
 
+    async def _set_desk(self, target: str, enable: bool) -> dict[str, Any]:
+        self.desk.set(target, enable)
+        cfg = load_config()
+        cfg["desk"] = self.desk.settings()
+        save_config(cfg)
+        self.status.update(self.desk.fields())
+        await self._broadcast_event("status", self.status)
+        return self.desk.fields()
+
     async def _set_qtip_reminder(self, enable: bool) -> dict[str, Any]:
         cfg = load_config()
         cfg["qtip_reminder"] = bool(enable)
@@ -2235,6 +2255,7 @@ class QuickPuffDaemon:
         self.status["surprise_light"] = self.surprise_light
         self.status.update(self._ambient_fields())
         self.status.update(self._ramp_fields())
+        self.status.update(self.desk.fields())
         self.status["daily_limit"] = self.daily_limit
         self.status["weekly_recap"] = self.weekly_recap
         await self._broadcast_event("status", self.status)
@@ -2683,6 +2704,8 @@ class QuickPuffDaemon:
             return await self._set_qtip_reminder(_as_bool(args.get("enable")))
         if cmd == "set_surprise":
             return await self._set_surprise(_as_bool(args.get("enable")))
+        if cmd == "set_desk":
+            return await self._set_desk(str(args.get("target") or ""), _as_bool(args.get("enable")))
         if cmd == "wrapped":
             period = str(args.get("period") or "month")
             peak = self.status if self.status.get("profiles") else (self._known_peak or {})

@@ -82,7 +82,12 @@ def check_daemon(daemon_version: str | None, installed: str = __version__) -> Ch
 
 def check_widget(plugins: list[dict] | None, omarchy_found: bool) -> Check:
     if not omarchy_found:
-        return Check("Bar widget", None, "Omarchy not found; the quickpuff command still works")
+        return Check(
+            "Bar widget",
+            None,
+            "Omarchy not found; the quickpuff command still works, and so does a Waybar module",
+            "quickpuff watch --waybar (the README has the module config)",
+        )
     if plugins is None:
         return Check("Bar widget", None, "couldn't list Omarchy plugins")
     entry = next((p for p in plugins if p.get("id") == PLUGIN_ID), None)

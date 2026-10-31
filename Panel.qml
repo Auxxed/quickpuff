@@ -161,6 +161,7 @@ Panel {
       pendingRamp = undefined
       pendingMusicLight = undefined
       pendingVisualizer = undefined
+      pendingDesk = ({})
       pendingCleanEvery = -1
       pendingBrightness = -1
       pendingDeviceName = ""
@@ -533,6 +534,7 @@ Panel {
   property var pendingRamp: undefined
   property var pendingMusicLight: undefined
   property var pendingVisualizer: undefined
+  property var pendingDesk: ({})
   property int pendingCleanEvery: -1
   property int pendingBrightness: -1
   property string page: "control"
@@ -1283,6 +1285,35 @@ Panel {
     runArgv(["quickpuff", "visualizer", next ? "on" : "off"])
   }
 
+  // The rest of the desk: other plugins that show the Peak (the daemon's
+  // desk.py). Only the ones installed are offered.
+  readonly property var deskKeys: ["oled", "lights", "tv"]
+  function deskEntry(key) {
+    var d = statusData.desk
+    var e = d && typeof d === "object" ? d[key] : null
+    return e && typeof e === "object" ? e : null
+  }
+  function deskInstalled(key) {
+    var e = deskEntry(key)
+    return e !== null && e.installed === true
+  }
+  function deskOn(key) {
+    if (pendingDesk[key] !== undefined) return pendingDesk[key] === true
+    var e = deskEntry(key)
+    return e !== null && e.on === true
+  }
+  readonly property bool deskAny: deskInstalled("oled") || deskInstalled("lights") || deskInstalled("tv")
+
+  function toggleDesk(key) {
+    if (deskKeys.indexOf(key) < 0) return
+    var next = !deskOn(key)
+    var p = Object.assign({}, pendingDesk)
+    p[key] = next
+    pendingDesk = p
+    runArgv(["quickpuff", "desk", key, next ? "on" : "off"])
+    clearPendingTimer.restart()
+  }
+
   function toggleMusicLight() {
     var next = !musicLightOn
     pendingMusicLight = next
@@ -1972,6 +2003,7 @@ Panel {
       root.pendingRamp = undefined
       root.pendingMusicLight = undefined
       root.pendingVisualizer = undefined
+      root.pendingDesk = ({})
       root.pendingCleanEvery = -1
       root.pendingBrightness = -1
       root.pendingDeviceName = ""

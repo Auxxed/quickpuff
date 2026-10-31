@@ -239,6 +239,40 @@ Column {
 
   Section {
     panel: devicePage.panel
+    title: "ON YOUR DESK"
+    glyph: "\uf108"
+    visible: panel.deskAny
+
+    SwitchRow {
+      panel: devicePage.panel
+      width: parent.width
+      visible: panel.deskInstalled("oled")
+      label: "Keyboard OLED counts down the heat"
+      checked: panel.deskOn("oled")
+      onToggled: panel.toggleDesk("oled")
+    }
+
+    SwitchRow {
+      panel: devicePage.panel
+      width: parent.width
+      visible: panel.deskInstalled("lights")
+      label: "Room lights flash when it's ready"
+      checked: panel.deskOn("lights")
+      onToggled: panel.toggleDesk("lights")
+    }
+
+    SwitchRow {
+      panel: devicePage.panel
+      width: parent.width
+      visible: panel.deskInstalled("tv")
+      label: "TV says when it's ready"
+      checked: panel.deskOn("tv")
+      onToggled: panel.toggleDesk("tv")
+    }
+  }
+
+  Section {
+    panel: devicePage.panel
     title: "CONNECTION"
     glyph: "\uf293"
 

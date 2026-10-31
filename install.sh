@@ -177,6 +177,10 @@ echo "  Wake the Peak Pro, keep it near this computer, and disconnect the phone 
 echo "  (the Peak accepts one connection at a time). Then click the QuickPuff widget"
 echo "  in the bar and choose Connect, or run: quickpuff connect"
 echo "  If anything doesn't work, run: quickpuff doctor"
+if ! command -v omarchy >/dev/null; then
+  echo "  Without Omarchy there's no bar widget; for Waybar, add the module from the"
+  echo "  README's \"Without Omarchy\" section (it runs: quickpuff watch --waybar)."
+fi
 case ":$PATH:" in
   *":$BIN_DIR:"*) ;;
   *) echo "  Add $BIN_DIR to your PATH to use the quickpuff command in a terminal." ;;

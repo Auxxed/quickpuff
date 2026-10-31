@@ -15,6 +15,8 @@ def isolated_xdg(tmp_path, monkeypatch):
         ("XDG_CONFIG_HOME", "config"),
         ("XDG_DATA_HOME", "data"),
         ("XDG_RUNTIME_DIR", "run"),
+        # pywal's colors.json, which the theme light falls back on.
+        ("XDG_CACHE_HOME", "cache"),
     ):
         target = tmp_path / sub
         target.mkdir()

@@ -81,6 +81,49 @@ If something doesn't work, run `quickpuff doctor`. It checks Bluetooth, the
 background daemon, the bar widget and your Peak, and prints the command that
 fixes anything it finds.
 
+### Without Omarchy
+
+The bar widget, the panel and the on-screen shows need Omarchy, but the daemon
+and the `quickpuff` command don't: they need Python, BlueZ and systemd, the
+same as above. Clone the repository anywhere and run its `install.sh`; with no
+Omarchy around it sets up the daemon and the command and skips the widget.
+
+For a [Waybar](https://github.com/Alexays/Waybar) module, `quickpuff watch
+--waybar` stays connected and prints a line each time the status changes
+(about every 0.7 s while the Peak heats), so Waybar never polls:
+
+```jsonc
+"custom/quickpuff": {
+  "exec": "quickpuff watch --waybar",
+  "return-type": "json",
+  "restart-interval": 5,
+  "on-click": "quickpuff heat stop",
+  "on-click-middle": "quickpuff refresh"
+}
+```
+
+No click starts a heat cycle, since a stray click shouldn't heat the Peak; bind
+`quickpuff heat start` yourself if you want one.
+
+The text is the chamber temperature while it heats (with the seconds left) and
+the battery otherwise. The CSS class is one of `idle`, `preheat`, `ready`,
+`cool`, `clean`, `resting` or `disconnected`, so you can colour them:
+
+```css
+#custom-quickpuff.preheat { color: #ff9e3b; }
+#custom-quickpuff.ready   { color: #ff4f4f; }
+#custom-quickpuff.disconnected,
+#custom-quickpuff.resting { opacity: 0.5; }
+```
+
+Notifications go through `notify-send`, so any notification daemon shows them.
+**Match my theme** reads pywal's `~/.cache/wal/colors.json` when there's no
+Omarchy theme. Handoff follows the lock through logind, which GNOME and KDE
+keep up to date; a bare Hyprland or Sway lock doesn't tell logind, so handoff
+sees only switched-away sessions there. `quickpuff watch` without `--waybar`
+prints the daemon's full status as JSON lines, for anything else you want to
+build on.
+
 ## Update
 
 ```bash
@@ -260,6 +303,25 @@ profiles' lights (Lights → Lantern colors):
 
 Switch them all off and the lantern gets back the light it had before.
 
+### On the rest of the desk
+
+With other Omarchy plugins installed, the Peak can show on more than the bar
+(Device → On your desk, or `quickpuff desk`):
+
+- **Keyboard OLED** (`quickpuff desk oled on`, needs the SteelSeries OLED
+  plugin): while the Peak heats, the keyboard's screen shows the chamber
+  temperature and counts down, then goes back to what it was showing.
+- **Room lights** (`quickpuff desk lights on`, needs the Lights plugin): when
+  the Peak is ready, your OpenRGB lights flash the profile's colour three
+  times and go back to how they were.
+- **TV** (`quickpuff desk tv on`, needs the TV Remote plugin): when the Peak
+  is ready and the TV is on, a toast on the TV says so. A TV that's off stays
+  off.
+
+Each is off until you switch it on, and one whose plugin isn't installed
+doesn't show. `quickpuff demo --notify` plays all of them without heating
+anything.
+
 ### Flavour first
 
 Switch it on for a profile (Control → Flavour first) and its sessions start
@@ -388,7 +450,7 @@ quickpuff ready-anim fireworks     # rocket, confetti, lava, aurora, fireworks, 
                                    # supernova, constellation, fireflies, deepsea, warp,
                                    # plasma, storm or off
 quickpuff surprise on              # a new light after each session
-quickpuff theme-light on           # the lantern in your Omarchy theme's colours
+quickpuff theme-light on           # the lantern in your theme's colours (Omarchy, or pywal)
 quickpuff music-light on           # the lantern in the playing album art's colours
 quickpuff visualizer on            # the lantern dances to what's playing
 quickpuff ramp on 1                # flavour first on profile 1 (`ramp off 1`)
@@ -406,6 +468,7 @@ quickpuff saver on                 # rest the Peak after sessions and 10 min idl
 quickpuff clean --every 30         # remind after N dabs (10–100)
 quickpuff clean done               # reset the cleaning countdown
 quickpuff qtip on|off              # Q-tip reminder after each dab
+quickpuff desk lights on           # keyboard OLED, room lights, TV (`desk` lists them)
 quickpuff sessions --limit 20      # recent dabs with their notes
 quickpuff note d1473 "great flavor" # add or edit a dab's note (no text clears it)
 quickpuff limit 5                  # notify after 5 dabs in a day (0 = off)
@@ -415,6 +478,7 @@ quickpuff sync                     # pull usage history from the Peak's log
 quickpuff faults                   # faults the Peak recorded
 quickpuff doctor                   # check Bluetooth, the daemon and your Peak
 quickpuff waybar                   # status JSON for the bar widget
+quickpuff watch --waybar           # the same, a line per change (a Waybar module)
 quickpuff off
 ```
 
@@ -439,8 +503,9 @@ shows what you have):
   `install.sh` downloads anything: the pinned, hash-checked packages above,
   from PyPI.
 - **Desktop:** with the theme light on, the daemon reads your Omarchy theme's
-  `colors.toml` (in `~/.local/state/omarchy/current/theme`) every few seconds,
-  the same bounded, no-symlink read as its own files. With the music light on
+  `colors.toml` (in `~/.local/state/omarchy/current/theme`), or pywal's
+  `~/.cache/wal/colors.json` without one, every few seconds, the same
+  bounded, no-symlink read as its own files. With the music light on
   it asks media players over MPRIS (the session bus) what's playing.
 - **Audio:** with the visualiser on, the daemon records your desktop's output
   through PipeWire (`pw-record`, 8 kHz mono) to find the beat. The sound is
@@ -461,6 +526,10 @@ shows what you have):
   your private runtime folder, and it hangs up on any process that isn't
   running as you. With no `XDG_RUNTIME_DIR` the daemon and the command stop
   with an error rather than fall back to `/tmp`.
+- **Other plugins:** with a desk switch on (On your desk), the daemon runs
+  `/usr/bin/omarchy-shell -q` to call that plugin's IPC: the OLED's `peak
+  on|off`, the lights' `flash`, the TV's `toast`. Nothing else, and nothing at
+  all while the switches are off.
 - **Notifications** go through `notify-send`. The Peak's name and profile
   names have markup and control characters stripped before they're shown.
 - **The bar widget** runs the `quickpuff` CLI from the plugin folder with the
