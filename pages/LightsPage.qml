@@ -43,6 +43,7 @@ Column {
 
       PeakArt {
         id: lanternArt
+        model: lightsPage.panel.isProxy ? "proxy" : "peak"
         panel: lightsPage.panel
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom

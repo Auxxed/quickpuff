@@ -378,7 +378,7 @@ BarWidget {
 
   function holdStart() {
     if (root.outputOffline) {
-      flash("\uf293 Peak not connected")
+      flash("\uf293 Not connected")
       return
     }
     if (root.heatingNow) {

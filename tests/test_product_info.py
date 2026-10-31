@@ -1,4 +1,4 @@
-from quickpuff.product_info import get_product_info, is_proxy
+from quickpuff.product_info import family_of, get_product_info, is_unsupported, product_code_from_serial
 
 
 class TestLookup:
@@ -24,18 +24,47 @@ class TestLookup:
         assert isinstance(data["model_codes"], list)
 
 
-class TestIsProxy:
-    def test_detects_proxy_and_pivot_by_name(self):
-        assert is_proxy({"device_name": "Puffco Proxy"})
-        assert is_proxy({"name": "PIVOT"})
-        assert is_proxy({"label": "Peak Pro Pivot"})
+class TestProxy:
+    def test_proxy_is_found_by_family_and_serial_product_code(self):
+        info = get_product_info(product_code=12, model_code=0, family="proxy")
+        assert info.marketing_name == "Onyx Core"
+        assert info.to_dict()["label"] == "Proxy Onyx Core"
+        assert info.to_dict()["family"] == "proxy"
 
-    def test_peak_pro_is_not_rejected(self):
-        assert not is_proxy({"label": "Peak Pro Onyx", "type": "peach"})
+    def test_proxy_model_codes_never_shadow_the_peak(self):
+        # Proxy model codes 0-2 are also Peak Pro model codes.
+        assert get_product_info(model_code=0).type == "pikachu"
+        assert get_product_info(model_code=2, family="proxy").marketing_name == "Pine"
 
-    def test_missing_info_is_not_a_proxy(self):
-        assert not is_proxy(None)
-        assert not is_proxy({})
+    def test_peak_labels_and_family(self):
+        data = get_product_info(product_code=79).to_dict()
+        assert data["label"] == "Peak Pro Onyx"
+        assert data["family"] == "peak"
 
-    def test_dataclass_input_is_not_treated_as_proxy(self):
-        assert not is_proxy(get_product_info(product_code=71))
+    def test_product_code_comes_from_the_serials_first_two_digits(self):
+        assert product_code_from_serial("12345ABC") == 12
+        assert product_code_from_serial("X1") is None
+        assert product_code_from_serial("") is None
+        assert product_code_from_serial(None) is None
+
+    def test_family_of(self):
+        assert family_of({"family": "proxy"}) == "proxy"
+        assert family_of({"family": "peak"}) == "peak"
+        assert family_of({}) == "peak"
+        assert family_of(None) == "peak"
+
+
+class TestUnsupported:
+    def test_pivot_is_rejected_by_name(self):
+        assert is_unsupported({"name": "PIVOT"})
+        assert is_unsupported({"device_name": "Puffco Pivot"})
+
+    def test_peak_and_proxy_are_supported(self):
+        assert not is_unsupported({"label": "Peak Pro Onyx", "type": "peach"})
+        assert not is_unsupported({"label": "Proxy Onyx Core", "type": "toad"})
+        assert not is_unsupported({"device_name": "Proxy 03764 CORE"})
+
+    def test_missing_info_is_supported(self):
+        assert not is_unsupported(None)
+        assert not is_unsupported({})
+        assert not is_unsupported(get_product_info(product_code=71))

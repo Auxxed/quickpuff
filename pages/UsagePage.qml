@@ -139,7 +139,7 @@ Column {
       visible: panel.statusData.usage_syncing === true
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      text: "Reading usage history from this Peak. The first read on a new computer takes a minute or two."
+      text: "Reading usage history from this " + panel.kind + ". The first read on a new computer takes a minute or two."
       color: panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption

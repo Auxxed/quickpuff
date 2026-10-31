@@ -324,19 +324,21 @@ COULOMBS_PER_MAH = 3.6
 DEFAULT_RATED_MAH = 1700  # stock Peak Pro battery
 
 
-def battery_capacity_fields(raw_capacity: Any, rated_mah: Any) -> dict[str, Any]:
-    """Pack capacity the Peak's fuel gauge has learned, against the battery's size.
+def battery_capacity_fields(raw_capacity: Any, rated_mah: Any, family: str = "peak") -> dict[str, Any]:
+    """Pack capacity the device's fuel gauge has learned, against the battery's size.
 
     /p/bat/cap is in coulombs, the unit the Puffco app converts its charge
     counters from at 3.6 C per mAh (5216 C is 1449 mAh, not 5216 mAh). The
-    rated size is the stock 1700 mAh unless the user set their own.
+    rated size is the Peak Pro's stock 1700 mAh unless the user set their
+    own. The Proxy's isn't published, so its health waits for the user's.
     """
+    default = DEFAULT_RATED_MAH if family != "proxy" else None
     try:
         rated = int(rated_mah)
     except (TypeError, ValueError):
-        rated = DEFAULT_RATED_MAH
-    if not 500 <= rated <= 10000:
-        rated = DEFAULT_RATED_MAH
+        rated = default
+    if rated is not None and not 500 <= rated <= 10000:
+        rated = default
     mah = None
     if raw_capacity is not None:
         try:
@@ -348,7 +350,7 @@ def battery_capacity_fields(raw_capacity: Any, rated_mah: Any) -> dict[str, Any]
     return {
         "battery_capacity_mah": mah,
         "battery_rated_mah": rated,
-        "battery_health_pct": None if mah is None else min(100, round(mah / rated * 100)),
+        "battery_health_pct": None if mah is None or rated is None else min(100, round(mah / rated * 100)),
     }
 
 

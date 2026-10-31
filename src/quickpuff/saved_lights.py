@@ -5,6 +5,10 @@ servers to signed-in app accounts, so QuickPuff never builds them. Instead,
 once a mood is on a profile, its light is copied off the Peak byte for byte
 and kept here under a name. Replaying those exact bytes is the one way to get
 it back without knowing how it was made.
+
+A light is laid out for the LEDs of the device it came off, so each one
+remembers its family ("peak" or "proxy"; lights saved before the Proxy are
+Peak lights) and only goes back on that kind of device.
 """
 
 from __future__ import annotations
@@ -111,19 +115,31 @@ def _clean_name(name: Any) -> str:
     return text
 
 
-def listing() -> list[dict[str, Any]]:
-    """Saved lights without their bytes, for status and the panel."""
-    return [{k: v for k, v in x.items() if k != "raw"} for x in _load()]
+def family_of(entry: dict[str, Any]) -> str:
+    return "proxy" if entry.get("family") == "proxy" else "peak"
 
 
-def get_raw(ident: str) -> bytes:
+def listing(family: str | None = None) -> list[dict[str, Any]]:
+    """Saved lights without their bytes, for status and the panel; only the
+    ones that fit `family` when it's given."""
+    return [
+        {**{k: v for k, v in x.items() if k != "raw"}, "family": family_of(x)}
+        for x in _load()
+        if family is None or family_of(x) == family
+    ]
+
+
+def get_raw(ident: str, family: str | None = None) -> bytes:
     for x in _load():
         if x["id"] == ident:
+            if family is not None and family_of(x) != family:
+                made_for = "Proxy" if family_of(x) == "proxy" else "Peak"
+                raise ValueError(f"That light was saved off a {made_for} and won't fit this device's LEDs")
             return bytes.fromhex(x["raw"])
     raise ValueError(f"No saved light {ident!r}")
 
 
-def save(name: Any, raw: bytes) -> dict[str, Any]:
+def save(name: Any, raw: bytes, family: str = "peak") -> dict[str, Any]:
     """Keep `raw` under `name`. Saving the same light again renames it."""
     if not raw or len(raw) > MAX_RAW:
         raise ValueError("That doesn't look like a profile light")
@@ -132,7 +148,14 @@ def save(name: Any, raw: bytes) -> dict[str, Any]:
     lights = [x for x in _load() if x["id"] != ident]
     if len(lights) >= MAX_SAVED:
         raise ValueError(f"You can keep up to {MAX_SAVED} saved lights; delete one first")
-    entry = {"id": ident, "name": name, "saved_at": int(time.time()), "raw": raw.hex(), **describe(raw)}
+    entry = {
+        "id": ident,
+        "name": name,
+        "saved_at": int(time.time()),
+        "raw": raw.hex(),
+        "family": "proxy" if family == "proxy" else "peak",
+        **describe(raw),
+    }
     lights.append(entry)
     _store(lights)
     return {k: v for k, v in entry.items() if k != "raw"}

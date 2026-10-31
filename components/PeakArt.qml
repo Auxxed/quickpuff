@@ -12,12 +12,19 @@ import qs.Commons
 // profile's colour.
 //
 // Drawn on an 80 x 160 grid (the SVG paths below) and scaled to fit.
+//
+// model: "proxy" draws a Proxy instead, on the same grid: the battery body
+// standing at the right, the chamber in a glass bowl on top, and the stem
+// curving up to the mouthpiece where the Peak's horn would be. The ring,
+// glow, vapour and the rest follow its shape.
 Item {
   id: art
 
   // The QuickPuff panel: palette, state and actions.
   property var panel
 
+  property string model: "peak"
+  readonly property bool proxy: model === "proxy"
   property string colorway: ""
   property color tint: Color.accent
   // 0 dark, 1 full glow; the host animates it (breathing while preheating).
@@ -88,7 +95,7 @@ Item {
     var out = []
     var n = 1 + Math.floor(Math.random() * 2)
     for (var a = 0; a < n; a++) {
-      var x = 52 + Math.random() * 17, y = 80.5
+      var x = 52 + Math.random() * (art.proxy ? 15 : 17), y = art.proxy ? 78 : 80.5
       var ang = -Math.PI / 2 + (Math.random() - 0.5) * 1.8
       var len = 13 + Math.random() * 15
       var pts = [Qt.point(x, y)]
@@ -129,17 +136,54 @@ Item {
     "plasma": [["#8a4fd6", "#4b238f"], ["#f2a36f", "#c44f8f"], "#8a4fd6"],
     "glacier": [["#a9cde0", "#6d95ab"], ["#eef8fd", "#b6d6e6"], "#cfe6f2"],
     "indiglow": [["#2b3a8f", "#10163f"], ["#5c6fd0", "#27348a"], "#33459e"],
-    "guardian": [["#38432f", "#171e12"], ["#68765b", "#323d29"], "#45523b"]
+    "guardian": [["#38432f", "#171e12"], ["#68765b", "#323d29"], "#45523b"],
+    "haze": [["#b9b6c8", "#7d7a8f"], ["#e4e1ee", "#a9a6ba"], "#c9c6d6"],
+    "pine": [["#2f4a3c", "#14231b"], ["#56786a", "#2a4237"], "#3a5a4a"]
   })
-  readonly property var finish: finishes[String(colorway).toLowerCase()] || finishes["onyx"]
+  // A Proxy "Core" shares its colourway's finish.
+  readonly property var finish: finishes[String(colorway).toLowerCase().replace(/ core$/, "")] || finishes["onyx"]
   readonly property bool lightFinish: Qt.color(finish[1][0]).hslLightness > 0.7
   readonly property color ringColor: asleep ? Util.alpha(panel.foreground, 0.25) : shownTint
   readonly property color edge: lightFinish ? "#000000" : "#ffffff"
 
   // The glass horn's left and right edges at height y, on the 80 x 160 grid,
-  // for anything that has to stay inside the glass.
-  function glassLeft(y) { return 12.5 + (9.5 - 12.5) * (y - 1.5) / (108 - 1.5) }
-  function glassRight(y) { return 21.5 + (46 - 21.5) * (y - 0.8) / (93 - 0.8) }
+  // for anything that has to stay inside the glass. On a Proxy, the bowl's
+  // below its rim and the stem's either side of its centre line above it.
+  function glassLeft(y) {
+    if (proxy) return y > 70 ? 48 : stemPoint(stemAt(y)).x - 4.5
+    return 12.5 + (9.5 - 12.5) * (y - 1.5) / (108 - 1.5)
+  }
+  function glassRight(y) {
+    if (proxy) return y > 70 ? 70 : stemPoint(stemAt(y)).x + 4.5
+    return 21.5 + (46 - 21.5) * (y - 0.8) / (93 - 0.8)
+  }
+  readonly property real glassBottom: proxy ? 84 : 92
+
+  // The Proxy stem's centre line: a cubic from the bowl up to the
+  // mouthpiece, at t from 0 to 1.
+  function stemPoint(t) {
+    var m = 1 - t
+    return Qt.point(m * m * m * 52 + 3 * m * m * t * 41.5 + 3 * m * t * t * 27.5 + t * t * t * 17.25,
+                    m * m * m * 70 + 3 * m * m * t * 63 + 3 * m * t * t * 48 + t * t * t * 4.25)
+  }
+  // The t where the centre line is at height y (it only ever climbs).
+  function stemAt(y) {
+    var lo = 0, hi = 1
+    for (var i = 0; i < 16; i++) {
+      var t = (lo + hi) / 2
+      if (stemPoint(t).y > y) lo = t
+      else hi = t
+    }
+    return (lo + hi) / 2
+  }
+
+  // Where the light ring runs along the foot, and where the logo sits.
+  readonly property real ringX0: proxy ? 50 : 8.5
+  readonly property real ringX1: proxy ? 68 : 61
+  readonly property string ringPath: "M" + ringX0 + ",157 L" + ringX1 + ",157"
+  readonly property string logoPath: proxy
+    ? "M56.6,108 A2.4,2.4 0 1,0 61.4,108 A2.4,2.4 0 1,0 56.6,108 Z"
+    : "M12,123 L14.6,121.6 L14.6,128.6 L12,130 Z"
 
   // Bluetooth waves out of the body while it's being looked for.
   Repeater {
@@ -149,7 +193,7 @@ Item {
       required property int index
       property real k: 0
       readonly property real r: art.u * (14 + 58 * k)
-      x: art.u * 38 - r
+      x: art.u * (art.proxy ? 59 : 38) - r
       y: art.u * 118 - r
       width: r * 2
       height: r * 2
@@ -170,10 +214,10 @@ Item {
   // The pool of light on the desk, under everything.
   Shape {
     id: pool
-    x: art.u * 35 - width / 2
+    x: art.u * (art.proxy ? 59 : 35) - width / 2
     // Centred on the foot once squashed.
     y: art.u * 157.5 - height / 2
-    width: art.u * 84
+    width: art.u * (art.proxy ? 46 : 84)
     height: width
     opacity: Math.min(1, art.glow + 0.5 * art.flash)
     transform: Scale { origin.x: pool.width / 2; origin.y: pool.height / 2; yScale: 0.12 }
@@ -196,6 +240,7 @@ Item {
   }
 
   Shape {
+    visible: !art.proxy
     width: 80
     height: 160
     transform: Scale { xScale: art.u; yScale: art.u }
@@ -289,37 +334,6 @@ Item {
       PathSvg { path: "M64.5,152 C63,140 60,126 56,113.5 M6.8,150.6 C24,136 52,116 72.3,104.4" }
     }
 
-    // ---- the logo and the light ring round the foot
-    ShapePath {
-      strokeColor: "transparent"
-      fillColor: Util.alpha(art.ringColor, Math.min(1, 0.35 + 0.65 * art.glow + 0.3 * art.flash))
-      PathSvg { path: "M12,123 L14.6,121.6 L14.6,128.6 L12,130 Z" }
-    }
-    // As a gauge the ring burns faint, and the lit part is drawn over it.
-    ShapePath {
-      strokeColor: art.progress >= 0 ? Util.alpha(art.ringColor, 0.3) : art.ringColor
-      strokeWidth: 1.8
-      capStyle: ShapePath.RoundCap
-      fillColor: "transparent"
-      PathSvg { path: "M8.5,157 L61,157" }
-    }
-    // Bloom: the ring again, wider and fainter, twice over. A flash lights
-    // it for a moment on any Peak.
-    ShapePath {
-      strokeColor: Util.alpha(art.ringColor, Math.min(1, (art.hero ? 0.28 * art.glow : 0) + 0.45 * art.flash))
-      strokeWidth: 5
-      capStyle: ShapePath.RoundCap
-      fillColor: "transparent"
-      PathSvg { path: "M8.5,157 L61,157" }
-    }
-    ShapePath {
-      strokeColor: Util.alpha(art.ringColor, Math.min(1, (art.hero ? 0.12 * art.glow : 0) + 0.2 * art.flash))
-      strokeWidth: 11
-      capStyle: ShapePath.RoundCap
-      fillColor: "transparent"
-      PathSvg { path: "M8.5,157 L61,157" }
-    }
-
     // ---- chamber on the shelf: chrome collar and knurled cap
     ShapePath {
       strokeColor: "transparent"
@@ -340,6 +354,140 @@ Item {
     }
   }
 
+  // A Proxy: stem and bowl in glass, the chamber inside the bowl, the
+  // battery body under it.
+  Shape {
+    visible: art.proxy
+    width: 80
+    height: 160
+    transform: Scale { xScale: art.u; yScale: art.u }
+    preferredRendererType: Shape.CurveRenderer
+
+    // ---- the stem, lit from the bowl, with a highlight down its length
+    ShapePath {
+      strokeColor: Util.alpha("#ffffff", art.asleep ? 0.22 : 0.5)
+      strokeWidth: 1
+      joinStyle: ShapePath.RoundJoin
+      fillGradient: LinearGradient {
+        x1: 0; y1: 3; x2: 0; y2: 72
+        GradientStop { position: 0.0; color: Util.alpha("#ffffff", 0.04) }
+        GradientStop { position: 0.6; color: Util.alpha(art.ringColor, 0.05 + (art.vapor ? 0.08 : 0)) }
+        GradientStop { position: 1.0; color: Util.alpha(art.ringColor, 0.4 * art.glow) }
+      }
+      PathSvg { path: "M49.6,73 C40,66 25,50 13.5,5 Q17,2.6 21,3.5 C30,46 43,60 54.5,67.2 Z" }
+    }
+    ShapePath {
+      strokeColor: Util.alpha("#ffffff", art.asleep ? 0.1 : 0.28)
+      strokeWidth: 1.1
+      capStyle: ShapePath.RoundCap
+      fillColor: "transparent"
+      PathSvg { path: "M15.8,8 C25,47 37,61.5 48.5,69.5" }
+    }
+    ShapePath {
+      strokeColor: "transparent"
+      fillGradient: LinearGradient {
+        x1: 0; y1: 70; x2: 0; y2: 8
+        GradientStop { position: 0.0; color: Util.alpha(art.ringColor, art.hero ? 0.3 * art.glow : 0) }
+        GradientStop { position: 1.0; color: Util.alpha(art.ringColor, 0) }
+      }
+      PathSvg { path: "M50,70 C40,63 27,48 17,6 L19.5,6 C29,48 42,62 53,68.5 Z" }
+    }
+
+    // ---- the chamber's cap inside the bowl, then the bowl over it
+    ShapePath {
+      strokeColor: Util.alpha(art.edge, 0.15)
+      strokeWidth: 0.5
+      fillColor: art.finish[2]
+      PathSvg { path: "M52.5,77.5 H65.5 Q67.5,77.5 67.5,79.5 V84 H50.5 V79.5 Q50.5,77.5 52.5,77.5 Z" }
+    }
+    ShapePath {
+      strokeColor: Util.alpha(art.edge, 0.1)
+      strokeWidth: 0.6
+      fillColor: "transparent"
+      PathSvg { path: "M53,79 L54.5,84 M56,79 L57.5,84 M59,79 L60.5,84 M62,79 L63.5,84 M65,79 L66.5,84" }
+    }
+    ShapePath {
+      strokeColor: Util.alpha("#ffffff", art.asleep ? 0.22 : 0.5)
+      strokeWidth: 1
+      joinStyle: ShapePath.RoundJoin
+      fillGradient: LinearGradient {
+        x1: 0; y1: 66; x2: 0; y2: 84
+        GradientStop { position: 0.0; color: Util.alpha("#ffffff", art.asleep ? 0.05 : 0.1) }
+        GradientStop { position: 1.0; color: Util.alpha(art.ringColor, 0.4 * art.glow) }
+      }
+      PathSvg { path: "M47,84 C46.5,73 51,66.5 59,66.5 C67,66.5 71.5,73 71,84 Z" }
+    }
+
+    // ---- chrome collar, then the battery body
+    ShapePath {
+      strokeColor: "transparent"
+      fillColor: art.asleep ? "#8a8a8e" : "#c9c9ce"
+      PathSvg { path: "M46.5,84 H71.5 V88 H46.5 Z" }
+    }
+    ShapePath {
+      strokeColor: "transparent"
+      fillGradient: LinearGradient {
+        x1: 48; y1: 0; x2: 70; y2: 0
+        GradientStop { position: 0.0; color: art.finish[1][0] }
+        GradientStop { position: 0.35; color: art.finish[0][0] }
+        GradientStop { position: 1.0; color: art.finish[0][1] }
+      }
+      PathSvg { path: "M48,88 H70 V154 Q70,158 66,158 H52 Q48,158 48,154 Z" }
+    }
+    ShapePath {
+      strokeColor: Util.alpha("#ffffff", art.lightFinish ? 0.7 : 0.35)
+      strokeWidth: 0.8
+      capStyle: ShapePath.RoundCap
+      fillColor: "transparent"
+      PathSvg { path: "M51,90 V152" }
+    }
+    ShapePath {
+      strokeColor: Util.alpha(art.ringColor, art.hero ? 0.55 * art.glow : 0)
+      strokeWidth: 0.9
+      capStyle: ShapePath.RoundCap
+      fillColor: "transparent"
+      PathSvg { path: "M69.6,152 V90 M48.4,152 V90" }
+    }
+  }
+
+  // ---- the logo and the light ring round the foot, on either device
+  Shape {
+    width: 80
+    height: 160
+    transform: Scale { xScale: art.u; yScale: art.u }
+    preferredRendererType: Shape.CurveRenderer
+
+    ShapePath {
+      strokeColor: "transparent"
+      fillColor: Util.alpha(art.ringColor, Math.min(1, 0.35 + 0.65 * art.glow + 0.3 * art.flash))
+      PathSvg { path: art.logoPath }
+    }
+    // As a gauge the ring burns faint, and the lit part is drawn over it.
+    ShapePath {
+      strokeColor: art.progress >= 0 ? Util.alpha(art.ringColor, 0.3) : art.ringColor
+      strokeWidth: 1.8
+      capStyle: ShapePath.RoundCap
+      fillColor: "transparent"
+      PathSvg { path: art.ringPath }
+    }
+    // Bloom: the ring again, wider and fainter, twice over. A flash lights
+    // it for a moment on any Peak.
+    ShapePath {
+      strokeColor: Util.alpha(art.ringColor, Math.min(1, (art.hero ? 0.28 * art.glow : 0) + 0.45 * art.flash))
+      strokeWidth: 5
+      capStyle: ShapePath.RoundCap
+      fillColor: "transparent"
+      PathSvg { path: art.ringPath }
+    }
+    ShapePath {
+      strokeColor: Util.alpha(art.ringColor, Math.min(1, (art.hero ? 0.12 * art.glow : 0) + 0.2 * art.flash))
+      strokeWidth: 11
+      capStyle: ShapePath.RoundCap
+      fillColor: "transparent"
+      PathSvg { path: art.ringPath }
+    }
+  }
+
   // Overlays drawn on the same 80 x 160 grid.
   Item {
     id: grid
@@ -350,16 +498,16 @@ Item {
     // The gauge: the lit run of the ring and its head.
     Rectangle {
       visible: art.progress >= 0
-      x: 8.5 - 0.9
+      x: art.ringX0 - 0.9
       y: 157 - 0.9
       height: 1.8
       radius: 0.9
-      width: 1.8 + 52.5 * art.shownProgress
+      width: 1.8 + (art.ringX1 - art.ringX0) * art.shownProgress
       color: art.ringColor
     }
     Rectangle {
       visible: art.progress >= 0 && art.shownProgress > 0.01 && art.shownProgress < 0.995
-      x: 8.5 + 52.5 * art.shownProgress - width / 2
+      x: art.ringX0 + (art.ringX1 - art.ringX0) * art.shownProgress - width / 2
       y: 157 - height / 2
       width: 7
       height: 7
@@ -380,9 +528,9 @@ Item {
       id: chase
       visible: art.searching
       property real k: 0
-      x: 8.5 + (52.5 - width) * k
+      x: art.ringX0 + (art.ringX1 - art.ringX0 - width) * k
       y: 157 - height / 2
-      width: 18
+      width: art.proxy ? 8 : 18
       height: 3.2
       radius: 1.6
       gradient: Gradient {
@@ -407,7 +555,7 @@ Item {
       height: 160
       preferredRendererType: Shape.CurveRenderer
       readonly property real bandTop: Math.max(1.5, art.glintY - 9)
-      readonly property real bandBottom: Math.min(92, art.glintY + 9)
+      readonly property real bandBottom: Math.min(art.glassBottom, art.glintY + 9)
       ShapePath {
         strokeColor: "transparent"
         fillGradient: LinearGradient {
@@ -466,8 +614,13 @@ Item {
         required property int index
         property real k: 0
         readonly property real sway: Math.sin(k * Math.PI * 2 + index * 1.7) * 2.2
-        readonly property real cx: 25 + (index % 3) * 3 + (15.5 - 25 - (index % 3) * 3) * k + sway
-        readonly property real cy: 96 - 104 * k
+        // On a Proxy they follow the stem, and drift on up past its lip.
+        readonly property real along: Math.min(1, k * 1.1)
+        readonly property point onStem: art.proxy ? art.stemPoint(along) : Qt.point(0, 0)
+        readonly property real cx: art.proxy
+          ? onStem.x + (index % 3 - 1) * 1.5 + sway
+          : 25 + (index % 3) * 3 + (15.5 - 25 - (index % 3) * 3) * k + sway
+        readonly property real cy: art.proxy ? onStem.y - Math.max(0, k * 1.1 - 1) * 40 : 96 - 104 * k
         readonly property real r: 3.4 + 7.5 * k
         x: cx - 50
         y: cy - 50

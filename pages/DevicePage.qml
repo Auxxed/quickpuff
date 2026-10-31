@@ -153,8 +153,10 @@ Column {
     InfoRow { panel: devicePage.panel; width: parent.width; label: "Uptime"; value: String(panel.statusData.uptime || "") }
   }
 
+  // The Proxy keeps its faults in another layout, not decoded yet.
   Section {
     panel: devicePage.panel
+    visible: !panel.isProxy
     title: "FAULT LOG"
     glyph: "\uf071"
     trailing: panel.faultLog !== null && !panel.faultsLoading
@@ -244,7 +246,7 @@ Column {
       width: parent.width
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      text: "The Peak accepts one connection at a time. Disconnect to use it from your phone or another computer."
+      text: "The " + panel.kind + " accepts one connection at a time. Disconnect to use it from your phone or another computer."
       color: panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption

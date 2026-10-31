@@ -13,7 +13,7 @@ Section {
   title: panel.activeProfile
     ? "COLOR CYCLE · " + String(panel.cleanName(panel.activeProfile.name) || ("Profile " + (panel.currentProfile + 1))).toUpperCase()
     : "COLOR CYCLE"
-  trailing: panel.cycleOn ? "On the Peak" : ""
+  trailing: panel.cycleOn ? "On the " + panel.kind : ""
 
   SwitchRow {
     panel: cycleSection.panel
@@ -405,7 +405,7 @@ Section {
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap
     text: panel.cycleOn
-      ? "The Peak runs the animation itself, even when this computer is away. Turn the lantern on above to see it."
+      ? "The " + panel.kind + " runs the animation itself, even when this computer is away. Turn the lantern on above to see it."
       : "Pick a style and colours, then switch it on."
     color: panel.dim
     font.family: panel.fontFamily

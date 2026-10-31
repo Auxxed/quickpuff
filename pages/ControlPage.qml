@@ -25,7 +25,7 @@ Column {
     textFormat: Text.PlainText
     wrapMode: Text.WordWrap
     horizontalAlignment: Text.AlignHCenter
-    text: "\uf071  Battery " + Math.round(Number(panel.statusData.battery)) + "%: the Peak may refuse to heat. Plug it in first."
+    text: "\uf071  Battery " + Math.round(Number(panel.statusData.battery)) + "%: the " + panel.kind + " may refuse to heat. Plug it in first."
     color: panel.urgent
     font.family: panel.fontFamily
     font.pixelSize: Style.font.caption
@@ -137,7 +137,7 @@ Column {
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         // What the ring's number is, without saying it twice.
-        text: panel.atTemp ? "Left before the Peak cools down" : "Until it's ready, roughly"
+        text: panel.atTemp ? "Left before the " + panel.kind + " cools down" : "Until it's ready, roughly"
         color: panel.dim
         font.family: panel.fontFamily
         font.pixelSize: Style.font.caption
@@ -650,7 +650,7 @@ Column {
       wrapMode: Text.WordWrap
       text: panel.rampMethod === "live"
         ? "This profile's first pull runs " + (panel.celsius ? "22°" : "40°") + " under its temperature for flavour, the last " + (panel.celsius ? "11°" : "20°") + " over it so nothing's left in the chamber."
-        : "The last pull runs " + (panel.celsius ? "11°" : "20°") + " hot so nothing's left in the chamber. (The low start needs a one-time check: quickpuff ramp probe --yes, next to the Peak.)"
+        : "The last pull runs " + (panel.celsius ? "11°" : "20°") + " hot so nothing's left in the chamber. (The low start needs a one-time check: quickpuff ramp probe --yes, next to the " + panel.kind + ".)"
       color: panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
@@ -777,7 +777,7 @@ Column {
       width: parent.width
       textFormat: Text.PlainText
       wrapMode: Text.WordWrap
-      text: "The demo plays a whole heat cycle on screen, from preheat to the ready show to the session, without heating your Peak."
+      text: "The demo plays a whole heat cycle on screen, from preheat to the ready show to the session, without heating your " + panel.kind + "."
       color: panel.dim
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption

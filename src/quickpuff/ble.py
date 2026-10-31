@@ -1,6 +1,8 @@
-"""Peak Pro BLE client.
+"""Puffco BLE client for the Peak Pro and the Proxy.
 
-Linux/BlueZ fork of Fr0st3h/PuffcoBLE (MIT), trimmed to Peak Pro.
+Linux/BlueZ fork of Fr0st3h/PuffcoBLE (MIT). Both devices speak Lorax with
+the same paths; the Proxy stores most numbers as int32 fixed point where the
+Peak uses float32, which `read` and `write` translate (see proxy_encoding).
 """
 
 from __future__ import annotations
@@ -37,8 +39,14 @@ from .constants import (
 from .lights import rgbt_color, rgbt_to_hex, solid_color_payload
 from .saved_lights import light_id as saved_light_id
 from .saved_lights import recall_cycle, remember_cycle
-from .moods import ADVANCED_STYLES, cycle_payload, decode_cycle, normalize_style
-from .product_info import get_product_info, is_proxy
+from .moods import ADVANCED_STYLES, cycle_payload, decode_cycle, normalize_style, styles_for
+from .product_info import (
+    API_SERIES_FAMILIES,
+    FAMILY_NAMES,
+    get_product_info,
+    is_unsupported,
+    product_code_from_serial,
+)
 from .utils import PuffcoUtils, clamp_byte
 from .vapor import name_for as vapor_name_for
 
@@ -73,9 +81,54 @@ DataType = Literal[
     "bytes",
 ]
 
-PEAK_PRO_NAME_HINTS = ("puffco", "peak")
-EXCLUDE_NAME_HINTS = ("proxy", "pivot")
-HEATER_TEMP_PATHS = ("/p/app/htr/temp", "/p/htr/temp")
+PUFFCO_NAME_HINTS = ("puffco", "peak", "proxy")
+EXCLUDE_NAME_HINTS = ("pivot",)
+HEATER_TEMP_PATHS = {"peak": ("/p/app/htr/temp", "/p/htr/temp"), "proxy": ("/p/app/htr/temp",)}
+# Bytes to ask for per log entry: the Proxy's "log-2" records are longer.
+LOG_ENTRY_SIZE = {"peak": 16, "proxy": 64}
+
+# Where the Peak keeps a float32, the Proxy keeps an int32 holding
+# value × scale, at the same path and in the same unit. Scales are the Puffco
+# app's own "toad" parameter table.
+_PROXY_FIXED: dict[str, int] = {
+    "/p/app/htr/temp": 10,
+    "/p/app/thc/temp": 10,
+    "/p/app/thc/btmp": 10,
+    "/p/app/thc/time": 200,
+    "/p/app/thc/btim": 200,
+    "/p/app/thc/intn": 256,
+    "/p/app/stat/elap": 200,
+    "/p/app/stat/tott": 200,
+    "/p/app/ltrn/time": 200,
+    "/p/app/info/dpd": 256,
+    "/p/app/info/drem": 256,
+    "/p/bat/soc": 100,
+    "/p/bat/cap": 1000,
+    "/p/bat/chg/etf": 200,
+    "/u/bat/msoc": 100,
+    "/u/app/ui/lbrt": 256,
+}
+# The same for each heat profile's /u/app/hc/<n>/<field>.
+_PROXY_PROFILE_FIXED = {"temp": 10, "btmp": 10, "time": 200, "btim": 200, "intn": 256}
+# Counters the Peak keeps as float32 and the Proxy as a plain uint32.
+_PROXY_UINT = {"/p/app/odom/0/nc", "/p/sys/uptm"}
+# Fixed point marks "no value" with the most negative int32, and the charge
+# estimate uses -1 for "not charging" (the app reads that as infinity).
+_FIXED_NONE = -2147483648
+_FIXED_INFINITE = {"/p/bat/chg/etf": -1}
+
+
+def proxy_encoding(path: str) -> tuple[str, int] | None:
+    """How the Proxy stores a value the Peak keeps as float32: ("int32",
+    scale) or ("uint32", 1). None when QuickPuff has no mapping for it."""
+    if path in _PROXY_UINT:
+        return "uint32", 1
+    scale = _PROXY_FIXED.get(path)
+    if scale is None:
+        parts = path.split("/")
+        if len(parts) == 6 and parts[1:4] == ["u", "app", "hc"] and parts[4].isdigit():
+            scale = _PROXY_PROFILE_FIXED.get(parts[5])
+    return ("int32", scale) if scale else None
 HEAT_CYCLE_STATES = {
     int(OperatingState.HEAT_CYCLE_PREHEAT),
     int(OperatingState.HEAT_CYCLE_ACTIVE),
@@ -130,6 +183,9 @@ class PuffcoBLE:
         self._max_message = 125
         # 2 or 3, read once per connection (see get_led_api).
         self._led_api: int | None = None
+        # "peak" or "proxy", read from the firmware right after unlocking.
+        # None until then, which reads and writes treat as a Peak.
+        self.family: str | None = None
         if debug:
             logging.getLogger("puffcoble").setLevel(logging.DEBUG)
 
@@ -177,7 +233,7 @@ class PuffcoBLE:
         log.info("Lorax event %s", bytes(data).hex())
 
     @staticmethod
-    def _looks_like_peak_pro(name: str | None, service_uuids: list[str] | None = None) -> bool:
+    def _looks_like_puffco(name: str | None, service_uuids: list[str] | None = None) -> bool:
         lowered = (name or "").lower()
         if any(hint in lowered for hint in EXCLUDE_NAME_HINTS):
             return False
@@ -187,7 +243,7 @@ class PuffcoBLE:
                 return True
         if not name:
             return False
-        return any(hint in lowered for hint in PEAK_PRO_NAME_HINTS)
+        return any(hint in lowered for hint in PUFFCO_NAME_HINTS)
 
     async def scan(self, timeout: float = 6.0) -> list[dict[str, str]]:
         from . import bluez
@@ -199,16 +255,19 @@ class PuffcoBLE:
         for address, (device, adv) in discovered.items():
             name = device.name or adv.local_name or ""
             uuids = list(adv.service_uuids or [])
-            if not self._looks_like_peak_pro(name, uuids) and not (
+            if not self._looks_like_puffco(name, uuids) and not (
                 self.device_name and self.device_name.lower() in name.lower()
             ) and not (
                 self.device_mac and self.device_mac.lower() == address.lower()
             ):
                 continue
             found[address] = {
-                "name": name or "Peak Pro",
+                "name": name or "Puffco",
                 "address": address,
                 "rssi": str(adv.rssi if adv.rssi is not None else ""),
+                # A guess from the name, for the picker; the firmware says for
+                # sure once connected.
+                "family": "proxy" if "proxy" in name.lower() else "peak",
             }
         return list(found.values())
 
@@ -229,10 +288,10 @@ class PuffcoBLE:
                 self.device_mac = hits[0]["address"]
                 self.device_name = hits[0]["name"]
             elif not hits:
-                raise ValueError("No Peak Pro found. Wake it, keep it near the PC, and disconnect the phone app.")
+                raise ValueError("No Peak Pro or Proxy found. Wake it, keep it near the PC, and disconnect the phone app.")
             else:
                 raise ValueError(
-                    "Multiple Peak Pros found. Pass a name or MAC: "
+                    "More than one Puffco found. Pass a name or MAC: "
                     + ", ".join(f"{h['name']} ({h['address']})" for h in hits)
                 )
 
@@ -246,7 +305,7 @@ class PuffcoBLE:
                 return device
 
         return await BleakScanner.find_device_by_filter(
-            lambda d, ad: self._match_device(d, ad) or self._looks_like_peak_pro(
+            lambda d, ad: self._match_device(d, ad) or self._looks_like_puffco(
                 d.name or ad.local_name, list(ad.service_uuids or [])
             ),
             timeout=timeout,
@@ -319,7 +378,25 @@ class PuffcoBLE:
         except Exception as exc:
             log.warning("GetLimits failed: %r — continuing with auth", exc)
         await self.auth_device()
+        await self._read_family()
         return bonded
+
+    async def get_api_series(self) -> int:
+        """0 for the Peak Pro, 1 for the Proxy: the high half of /p/sys/fw/api."""
+        return int(await self.read("/p/sys/fw/api", 0, 4, "uint32")) >> 16
+
+    async def _read_family(self) -> None:
+        try:
+            series = await self.get_api_series()
+        except LoraxError:
+            # Firmware older than the file is an early Peak Pro.
+            series = 0
+        family = API_SERIES_FAMILIES.get(series)
+        if family is None:
+            # Guessing would mean reading and writing in the wrong format.
+            raise LoraxError(f"Unknown Puffco device (API series {series})")
+        self.family = family
+        log.info("Device family %s (API series %s)", family, series)
 
     async def connect(self) -> BleakClient:
         from . import bluez
@@ -341,7 +418,7 @@ class PuffcoBLE:
                     device = await self.search_for_device(timeout=8.0)
                     await bluez.stop_discovery()
                     if not device:
-                        last_error = RuntimeError("Peak Pro not found. Wake it and keep it near the PC.")
+                        last_error = RuntimeError("Peak Pro or Proxy not found. Wake it and keep it near the PC.")
                         log.warning("scan attempt %s found nothing", attempt)
                         await asyncio.sleep(1.0)
                         continue
@@ -357,7 +434,7 @@ class PuffcoBLE:
                         log.debug("on_attempt callback failed", exc_info=True)
                 client = None
                 try:
-                    # The agent says yes for this Peak and nothing else.
+                    # The agent says yes for this device and nothing else.
                     agent.allow(address)
                     client = await self._gatt_connect(address)
                     if not client.is_connected:
@@ -399,7 +476,7 @@ class PuffcoBLE:
         detail = f"{last_error.__class__.__name__}: {last_error or last_error.__class__.__name__}" if last_error else "unknown error"
         raise ConnectionError(
             f"Bluetooth connect failed ({detail}). "
-            "Tap the Peak Pro to wake it, keep it close, and try again."
+            "Tap the device to wake it, keep it close, and try again."
         )
 
     @property
@@ -573,6 +650,17 @@ class PuffcoBLE:
         data_type: DataType = "bytes",
         count: int = 1,
     ) -> float | int | bool | bytes | list:
+        encoding = self._proxy_encoding(path, data_type)
+        if encoding:
+            kind, scale = encoding
+            raw = int(await self.read(path, offset, size, kind))
+            if kind == "uint32":
+                return float(raw)
+            if raw == _FIXED_NONE:
+                return math.nan
+            if raw == _FIXED_INFINITE.get(path):
+                return math.inf
+            return raw / scale
         if data_type == "bytes":
             if size is None:
                 raise ValueError("size is required when data_type='bytes'")
@@ -610,6 +698,16 @@ class PuffcoBLE:
         values = struct.unpack(fmt, data)
         return values[0] if count == 1 else list(values)
 
+    def _proxy_encoding(self, path: str, data_type: str) -> tuple[str, int] | None:
+        if self.family != "proxy" or data_type != "float32":
+            return None
+        encoding = proxy_encoding(path)
+        if encoding is None:
+            # A float32 read of an int32 is garbage, and a float32 write puts
+            # garbage on the Proxy. Refuse rather than guess.
+            raise LoraxError(f"No known Proxy encoding for {path}")
+        return encoding
+
     async def read_short(self, path: str, offset: int, size: int) -> bytes:
         return await self.read(path, offset, size, data_type="bytes")
 
@@ -630,6 +728,11 @@ class PuffcoBLE:
         flags: int = 0,
         data_type: DataType = "bytes",
     ) -> None:
+        encoding = self._proxy_encoding(path, data_type)
+        if encoding:
+            kind, scale = encoding
+            value = int(value) if kind == "uint32" else int(round(float(value) * scale))
+            data_type = kind
         if data_type == "bytes":
             if not isinstance(value, bytes):
                 raise ValueError("value must be bytes when data_type='bytes'")
@@ -657,7 +760,7 @@ class PuffcoBLE:
             )
         except (TimeoutError, asyncio.TimeoutError) as exc:
             raise LoraxError(
-                "Peak Pro is on Bluetooth but did not answer Lorax auth. "
+                "The device is on Bluetooth but did not answer Lorax auth. "
                 "Disconnect it from the phone app, bring it next to the PC, "
                 "tap the button to wake it, then connect again."
             ) from exc
@@ -746,22 +849,29 @@ class PuffcoBLE:
         return PuffcoUtils.c_string(raw)
 
     async def get_device_info(self) -> dict[str, Any]:
-        mdcd = await self.read("/p/sys/hw/mdcd", 0, 4, "uint32")
-        info = get_product_info(model_code=int(mdcd))
+        mdcd = int(await self.read("/p/sys/hw/mdcd", 0, 4, "uint32"))
+        family = self.family or "peak"
+        if family == "proxy":
+            # Proxy model codes overlap the Peak's; the serial's product code
+            # tells the colourways apart, as in the app.
+            code = product_code_from_serial(await self.get_serial_number())
+            info = get_product_info(product_code=code, model_code=mdcd, family="proxy")
+        else:
+            info = get_product_info(model_code=mdcd)
         if not info:
-            return {"type": "unknown", "model_code": int(mdcd), "label": f"Peak Pro ({mdcd})"}
+            return {"type": "unknown", "family": family, "model_code": mdcd, "label": f"{FAMILY_NAMES[family]} ({mdcd})"}
         data = info.to_dict()
-        data["model_code"] = int(mdcd)
+        data["model_code"] = mdcd
         return data
 
-    async def require_peak_pro(self) -> dict[str, Any]:
+    async def require_supported(self) -> dict[str, Any]:
         info = await self.get_device_info()
-        if is_proxy(info):
-            raise RuntimeError("That device is a Proxy/Pivot. QuickPuff only talks to Peak Pro.")
+        if is_unsupported(info) or is_unsupported({"name": self.advertised_name}):
+            raise RuntimeError("That device is a Pivot. QuickPuff talks to the Peak Pro and the Proxy.")
         return info
 
     async def get_heater_temp_c(self) -> float | None:
-        for path in HEATER_TEMP_PATHS:
+        for path in HEATER_TEMP_PATHS[self.family or "peak"]:
             try:
                 value = float(await self.read(path, 0, data_type="float32"))
                 if -20.0 <= value <= 400.0:
@@ -800,7 +910,10 @@ class PuffcoBLE:
         data = await self.read_short("/p/bat/chg/stat", 0, 1)
         return _enum_or_raw(BatteryChargeState, int(data[0]))
 
-    async def get_battery_charge_source(self) -> BatteryChargeSource:
+    async def get_battery_charge_source(self) -> BatteryChargeSource | None:
+        if self.family == "proxy":
+            # The Proxy has no charge-source file; don't spend a read on it.
+            return None
         data = await self.read_short("/p/bat/chg/src", 0, 1)
         return _enum_or_raw(BatteryChargeSource, int(data[0]))
 
@@ -884,9 +997,10 @@ class PuffcoBLE:
         # The entry file serves whatever the selector points at, so wait for
         # the cursor to land or a slow write hands back the previous entry.
         await self.write_short(f"/p/logv/{log}/sel", 0, 0, struct.pack("<I", index))
+        size = LOG_ENTRY_SIZE[self.family or "peak"]
         for _ in range(5):
             if int(await self.read(f"/p/logv/{log}/curr", 0, 4, "uint32")) == index:
-                return await self.read_short(f"/p/logv/{log}/entr", 0, 16)
+                return await self.read_short(f"/p/logv/{log}/entr", 0, size)
             await asyncio.sleep(0.05)
         raise LoraxError(f"Log cursor did not move to {index}")
 
@@ -898,6 +1012,10 @@ class PuffcoBLE:
 
     async def stop_heat_cycle(self) -> None:
         await self.send_mode_command(ModeCommands.HEAT_CYCLE_ABORT)
+        if self.family == "proxy":
+            # What the app sends a Proxy: abort, then back to idle.
+            await asyncio.sleep(0.1)
+            await self.send_mode_command(ModeCommands.IDLE)
 
     async def boost_heat_cycle(self) -> None:
         await self.send_mode_command(ModeCommands.HEAT_CYCLE_BOOST)
@@ -909,6 +1027,11 @@ class PuffcoBLE:
         await self.write_short("/p/app/ltrn/cmd", 0, 0, bytes([0]))
 
     async def set_led_brightness(self, base: int, mid: int, glass: int, logo: int) -> None:
+        if self.family == "proxy":
+            # One brightness for the whole Proxy, 0-255 like each Peak zone.
+            # The app treats the Peak's glass zone as its overall brightness.
+            await self.write("/u/app/ui/lbrt", float(clamp_byte(glass)), data_type="float32")
+            return
         await self.write_short(
             "/u/app/ui/lbrt",
             0,
@@ -917,6 +1040,9 @@ class PuffcoBLE:
         )
 
     async def get_led_brightness(self) -> dict[str, int]:
+        if self.family == "proxy":
+            level = clamp_byte(int(round(float(await self.read("/u/app/ui/lbrt", 0, 4, "float32")))))
+            return {"base": level, "mid": level, "glass": level, "logo": level}
         raw = await self.read_short("/u/app/ui/lbrt", 0, 4)
         if len(raw) < 4:
             raise LoraxError(f"Brightness read returned {len(raw)} bytes")
@@ -988,7 +1114,10 @@ class PuffcoBLE:
         is API 2 only while it still has the separate preheat-colour file.
         """
         if self._led_api is None:
-            if await self.get_api_version() < PuffcoUtils.revision_string_to_number("AF"):
+            if self.family == "proxy":
+                # The Proxy only ever had CBOR lamps.
+                self._led_api = 3
+            elif await self.get_api_version() < PuffcoUtils.revision_string_to_number("AF"):
                 self._led_api = 2
             else:
                 try:
@@ -1068,7 +1197,7 @@ class PuffcoBLE:
         if await self.get_led_api() == 2:
             await self._set_profile_color_rgbt(index, hex_color)
             return
-        await self.set_profile_colour(index, colour=solid_color_payload(hex_color))
+        await self.set_profile_colour(index, colour=solid_color_payload(hex_color, self.family or "peak"))
 
     async def set_profile_cycle(
         self,
@@ -1079,16 +1208,23 @@ class PuffcoBLE:
         *,
         inhale: bool = False,
     ) -> None:
-        """Have the Peak animate `colors` itself for this profile."""
+        """Have the device animate `colors` itself for this profile."""
         if await self.get_led_api() == 2:
             raise LoraxError("This Peak's firmware only takes a single colour per profile")
         style = normalize_style(style)
-        api = await self.get_api_version()
-        if style in ADVANCED_STYLES and api < PuffcoUtils.revision_string_to_number("AF"):
-            raise LoraxError(f"{style.title()} needs Peak firmware AF or newer")
-        if inhale and api < PuffcoUtils.revision_string_to_number("AG"):
-            inhale = False
-        raw = cbor2.dumps(hexify(cycle_payload(style, colors, tempo=tempo, inhale=inhale)), canonical=True)
+        family = self.family or "peak"
+        if family == "peak":
+            # Firmware gates for the Peak's revisions; every Proxy has both.
+            api = await self.get_api_version()
+            if style in ADVANCED_STYLES and api < PuffcoUtils.revision_string_to_number("AF"):
+                raise LoraxError(f"{style.title()} needs Peak firmware AF or newer")
+            if inhale and api < PuffcoUtils.revision_string_to_number("AG"):
+                inhale = False
+        try:
+            payload = cycle_payload(style, colors, tempo=tempo, inhale=inhale, family=family)
+        except ValueError as exc:
+            raise LoraxError(str(exc)) from exc
+        raw = cbor2.dumps(hexify(payload), canonical=True)
         await self.set_profile_colour(index, raw=raw)
         remember_cycle(raw, {
             "style": style,
@@ -1116,7 +1252,15 @@ class PuffcoBLE:
         if await self.get_led_api() == 2:
             await self.write_short("/p/app/ltrn/colr", 0, 0, rgbt_color(colors[0]))
         else:
-            payload = solid_color_payload(colors[0]) if len(colors) == 1 else cycle_payload(style, colors, tempo=tempo)
+            family = self.family or "peak"
+            if style not in styles_for(family):
+                # The visualiser's slow Breathe has no Proxy lamp; Fade is closest.
+                style = "fade"
+            payload = (
+                solid_color_payload(colors[0], family)
+                if len(colors) == 1
+                else cycle_payload(style, colors, tempo=tempo, family=family)
+            )
             await self.write_blob_full("/p/app/ltrn/colr", cbor2.dumps(hexify(payload), canonical=True))
         if show:
             await self.start_lantern()
@@ -1275,7 +1419,8 @@ class PuffcoBLE:
         birthday = await _optional(self.get_device_birthday())
         data: dict[str, Any] = {
             "connected": True,
-            "device_name": (await self.get_device_name()) or self.advertised_name or "Peak Pro",
+            "device_name": (await self.get_device_name()) or self.advertised_name or FAMILY_NAMES[self.family or "peak"],
+            "family": self.family or "peak",
             "device_mac": self.address or self.device_mac or "",
             "product": info,
             "serial": await self.get_serial_number(),

@@ -1,8 +1,12 @@
-"""Decode the Peak Pro's on-device audit log into heat sessions.
+"""Decode the on-device audit log into heat sessions.
 
-The firmware keeps a ring of 16-byte entries (u32 timestamp, u8 type code)
-readable through /p/logv/aud/*. Timestamps count seconds since boot until the
-phone app sets the clock; after that they are Unix time.
+The firmware keeps a ring of entries readable through /p/logv/aud/*.
+Timestamps count seconds since boot until the phone app sets the clock;
+after that they are Unix time.
+
+- The Peak Pro ("log-1") writes 16-byte entries: u32 timestamp, u8 type code.
+- The Proxy ("log-2") leads with a u16 code and a 48-bit time in 1/32768 s
+  (u16 low, u32 high), with each event's own fields from byte 8.
 """
 
 from __future__ import annotations
@@ -18,6 +22,12 @@ REACHED_TEMP = 20
 # Firmware from before the "2" heat-cycle records logs this, in another layout.
 REACHED_TEMP_V1 = 9
 
+# Proxy (log-2) codes, from the Puffco app's log2Defs.
+V2_SYSTEM_BOOT = 0
+V2_ENTER_PREHEAT = 1024
+# Preheat is over and the cycle is live: the Proxy's "reached temperature".
+V2_HEAT_CYCLE_ACTIVE = 1029
+
 # Anything below this is seconds since boot rather than a Unix timestamp.
 ABSOLUTE_EPOCH = 1_000_000_000
 
@@ -30,7 +40,10 @@ class Entry:
     raw: bytes = b""
 
 
-def parse_entry(index: int, raw: bytes) -> Entry:
+def parse_entry(index: int, raw: bytes, version: int = 1) -> Entry:
+    if version == 2:
+        code, low, high = struct.unpack_from("<HHI", raw)
+        return Entry(index=index, ts=(high * 65536 + low) // 32768, code=code, raw=bytes(raw))
     ts, code = struct.unpack_from("<IB", raw)
     return Entry(index=index, ts=ts, code=code, raw=bytes(raw))
 
@@ -68,14 +81,31 @@ def _v1_fields(raw: bytes) -> dict:
     return found
 
 
-def sessions(entries: list[Entry], device_clock: int, host_now: float) -> list[dict]:
+def _v2_fields(raw: bytes) -> dict:
+    """A Proxy heat-cycle record: the profile at byte 8 (int8; anything
+    outside 0-3 is a one-off temperature) and the nominal temperature as
+    int16 tenths of a degree at byte 10."""
+    found: dict = {}
+    if len(raw) < 12:
+        return found
+    slot = struct.unpack_from("<b", raw, 8)[0]
+    nominal = struct.unpack_from("<h", raw, 10)[0]
+    if nominal > 0 and nominal != -32768:
+        found["profile"] = slot if 0 <= slot <= 3 else -1
+        found["temp_c"] = round(nominal / 10)
+    return found
+
+
+def sessions(entries: list[Entry], device_clock: int, host_now: float, version: int = 1) -> list[dict]:
     """Heat cycles that reached temperature, stamped in host time.
 
-    Boot-relative stamps can only be placed for the boot the Peak is still in
-    (whose clock reads `device_clock` now); relative entries logged before a
-    later reboot, or before the clock was set, are dropped rather than guessed
-    onto the wrong day.
+    Boot-relative stamps can only be placed for the boot the device is still
+    in (whose clock reads `device_clock` now); relative entries logged before
+    a later reboot, or before the clock was set, are dropped rather than
+    guessed onto the wrong day.
     """
+    if version == 2:
+        return _sessions_v2(entries, device_clock, host_now)
     ordered = sorted(entries, key=lambda e: e.index)
     last_boot = max((e.index for e in ordered if e.code == SYSTEM_BOOT), default=None)
     found = []
@@ -104,4 +134,18 @@ def sessions(entries: list[Entry], device_clock: int, host_now: float) -> list[d
             session["profile"] = -1 if slot == 7 else slot
             session["temp_c"] = e.raw[7] + 150
         found.append(session)
+    return found
+
+
+def _sessions_v2(entries: list[Entry], device_clock: int, host_now: float) -> list[dict]:
+    ordered = sorted(entries, key=lambda e: e.index)
+    last_boot = max((e.index for e in ordered if e.code == V2_SYSTEM_BOOT), default=None)
+    found = []
+    for e in ordered:
+        if e.code != V2_HEAT_CYCLE_ACTIVE:
+            continue
+        ts = place(e, last_boot, device_clock, host_now)
+        if ts is None:
+            continue
+        found.append({"index": e.index, "ts": ts, **_v2_fields(e.raw)})
     return found

@@ -94,7 +94,7 @@ def test_connecting_forgets_the_last_links_session(tmp_path, monkeypatch):
         async def connect(self):
             pass
 
-        async def require_peak_pro(self):
+        async def require_supported(self):
             pass
 
         async def snapshot(self, include_profiles=True):

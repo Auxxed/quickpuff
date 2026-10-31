@@ -292,7 +292,20 @@ Panel {
   readonly property string targetLabel: activeProfile
     ? formatTemp(activeProfile.temp_f, activeProfile.temp_c)
     : ""
-  readonly property string deviceName: String(statusData.device_name || "Peak Pro")
+  // The Proxy speaks the Peak's protocol, with its own LEDs, art and styles.
+  readonly property bool isProxy: statusData.family === "proxy"
+  // What to call the device in a sentence.
+  readonly property string kind: isProxy ? "Proxy" : "Peak"
+  readonly property string deviceName: String(statusData.device_name || (isProxy ? "Proxy" : "Peak Pro"))
+  // Every Peak and Proxy QuickPuff has connected to, most recent first, and
+  // the ones a tap would switch to.
+  readonly property var knownDevices: Plain.list(statusData.devices, 8) || []
+  readonly property var otherDevices: knownDevices.filter(function(d) {
+    return d && d.current !== true && /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/.test(String(d.mac || ""))
+  })
+  // The list of other devices under the hero, opened from the device name.
+  property bool devicePickerOpen: false
+  onConnectedChanged: if (!connected) devicePickerOpen = false
   readonly property string batteryLabel: {
     if (!connected) return ""
     var n = Number(statusData.battery)
@@ -505,7 +518,7 @@ Panel {
   property var nearbyPeaks: null
   readonly property string connectMessage: connectError !== ""
     ? connectError
-    : (connectFailed ? "Couldn't connect. Wake the Peak, keep it close, and try again." : "")
+    : (connectFailed ? "Couldn't connect. Wake the " + kind + ", keep it close, and try again." : "")
   // Set when `quickpuff` isn't installed or its daemon isn't running, e.g. right
   // after `omarchy plugin add` without install.sh.
   property bool needsSetup: false
@@ -673,7 +686,7 @@ Panel {
     { "title": "Iso soak", "body": "90%+ iso, 20 minutes, when it tastes off. Never water in the chamber." },
     { "title": "Fill glass off the base", "body": "Water just above the perc slots. Empty it overnight." },
     { "title": "Slow inhale", "body": "Cap snug. Hard pulls cool the bowl and pull reclaim." },
-    { "title": "Sleep it", "body": "Lock or sleep between sessions. Phone app and this panel can't share the Peak." }
+    { "title": "Sleep it", "body": "Lock or sleep between sessions. Phone app and this panel can't share the device." }
   ]
 
   readonly property var peakLights: [
@@ -705,7 +718,11 @@ Panel {
   // cycle is on, every edit is sent once the taps settle.
   // The Puffco app's animations for the Peak Pro (Breathe is from an older
   // app release; Lava Lamp and Confetti run on the Peak's particle engine).
-  readonly property var cycleStyles: [
+  // The Proxy has the first five; its particle engine isn't built yet.
+  readonly property var cycleStyles: isProxy
+    ? allCycleStyles.filter(function(s) { return ["fade", "spin", "disco", "split", "fill"].indexOf(s.value) >= 0 })
+    : allCycleStyles
+  readonly property var allCycleStyles: [
     { "value": "fade", "label": "Fade", "glyph": "\uF0C2" },
     { "value": "spin", "label": "Spin", "glyph": "\uF01E" },
     { "value": "breathe", "label": "Breathe", "glyph": "\uF004" },
@@ -1214,6 +1231,13 @@ Panel {
     connectProc.launch(cli.argv(mac ? ["connect", "--mac=" + String(mac)] : ["connect"]))
   }
 
+  // Another known Peak or Proxy: the daemon lets go of this one first.
+  function switchDevice(device) {
+    devicePickerOpen = false
+    if (!device || !device.mac) return
+    connectDevice(String(device.mac))
+  }
+
   function findPeaks() {
     if (scanProc.running) return
     scanning = true
@@ -1490,7 +1514,7 @@ Panel {
       // The button below says it's waking; this line says why it was away.
       if (resting) return "Napped to save battery"
       if (handedOff) return "Hanging out with another computer"
-      if (connecting) return "Reaching out to your Peak…"
+      if (connecting) return "Reaching out to your " + kind + "…"
       return "Asleep. Wake it up to say hi"
     }
     if (preheating) return "Warming up, hang tight"
@@ -1862,8 +1886,8 @@ Panel {
       var last = Plain.plain(lines[lines.length - 1], 200).trim()
       if (last === "") return
       // Two or more Peaks in range: list them instead of guessing.
-      if (/Multiple Peak/i.test(last)) {
-        root.connectError = "More than one Peak is nearby. Pick yours below."
+      if (/Multiple Peak|More than one Puffco/i.test(last)) {
+        root.connectError = "More than one device is nearby. Pick yours below."
         Qt.callLater(root.findPeaks)
         return
       }
@@ -2153,6 +2177,7 @@ Panel {
               height: width * 2
               transformOrigin: Item.Bottom
               opacity: 0.35 + 0.65 * hero.stage(0)
+              model: root.isProxy ? "proxy" : "peak"
               colorway: root.statusData.product ? String(root.statusData.product.marketing_name || "") : ""
               tint: root.connected ? root.profileTint : root.dim
               glow: hero.litGlow
@@ -2191,8 +2216,8 @@ Panel {
                 Text {
                   id: nameText
                   anchors.left: parent.left
-                  anchors.right: heroBattery.left
-                  anchors.rightMargin: Style.space(8)
+                  anchors.right: switchHint.visible ? switchHint.left : heroBattery.left
+                  anchors.rightMargin: Style.space(switchHint.visible ? 4 : 8)
                   textFormat: Text.PlainText
                   text: root.deviceName
                   color: root.foreground
@@ -2202,6 +2227,33 @@ Panel {
                   font.capitalization: root.hasDisplayFont ? Font.AllUppercase : Font.MixedCase
                   font.letterSpacing: root.hasDisplayFont ? 1.2 : 0
                   elide: Text.ElideRight
+                }
+
+                // With another device known, the name opens the switcher.
+                Text {
+                  id: switchHint
+                  visible: root.connected && root.otherDevices.length > 0
+                  anchors.right: heroBattery.visible ? heroBattery.left : parent.right
+                  anchors.rightMargin: Style.space(8)
+                  anchors.verticalCenter: nameText.verticalCenter
+                  textFormat: Text.PlainText
+                  text: "\uf0ec"
+                  color: root.devicePickerOpen || nameSwitch.containsMouse ? root.profileTint : root.dim
+                  font.family: root.fontFamily
+                  font.pixelSize: Style.font.caption
+                  Behavior on color { ColorAnimation { duration: 120 } }
+                }
+
+                MouseArea {
+                  id: nameSwitch
+                  enabled: switchHint.visible
+                  anchors.left: parent.left
+                  anchors.right: switchHint.right
+                  anchors.top: parent.top
+                  anchors.bottom: parent.bottom
+                  hoverEnabled: true
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: root.devicePickerOpen = !root.devicePickerOpen
                 }
 
                 BatteryPill {
@@ -2389,6 +2441,14 @@ Panel {
             }
           }
 
+          // ---------- Switch to another known device ----------
+          DeviceList {
+            panel: root
+            width: parent.width
+            visible: root.connected && root.devicePickerOpen && devices.length > 0
+            devices: root.otherDevices
+          }
+
           Segmented {
             panel: root
             width: parent.width
@@ -2430,11 +2490,19 @@ Panel {
               font.pixelSize: Style.font.caption
             }
 
+            // The other devices QuickPuff knows; Connect above takes the last one.
+            DeviceList {
+              panel: root
+              width: parent.width
+              visible: !root.needsSetup && !root.connecting && !root.resting && devices.length > 0
+              devices: root.otherDevices
+            }
+
             ActionButton {
               panel: root
               width: parent.width
               visible: !root.needsSetup
-              label: root.scanning ? "Searching\u2026" : "Find nearby Peaks"
+              label: root.scanning ? "Searching\u2026" : "Find nearby devices"
               glyph: root.scanning ? "\uf110" : "\uf002"
               spinning: root.scanning
               charging: root.scanning && !root.calm
@@ -2452,7 +2520,7 @@ Panel {
                 width: parent ? parent.width : 0
                 transform: Translate { id: peakShift }
                 ListEnter { target: peakRow; shift: peakShift; index: peakRow.index; fresh: Date.now() - root.peaksFoundAt < 1500 }
-                label: String(modelData.name || "Peak Pro") + "  \u00b7  " + String(modelData.address || "")
+                label: String(modelData.name || "Puffco") + "  \u00b7  " + String(modelData.address || "")
                 glyph: "\uf293"
                 tint: Color.accent
                 leading: true
@@ -2499,7 +2567,7 @@ Panel {
               textFormat: Text.PlainText
               horizontalAlignment: Text.AlignHCenter
               wrapMode: Text.WordWrap
-              text: "No Peaks found. Wake the Peak, keep it close, and disconnect the phone app."
+              text: "Nothing found. Wake your Peak or Proxy, keep it close, and disconnect the phone app."
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
@@ -2518,8 +2586,8 @@ Panel {
                 : root.resting
                   ? ""
                   : root.handedOff
-                    ? "Another computer running QuickPuff has the Peak. Take it back to use it here; that computer will let go and pick it up again when you return to it."
-                    : "Wake the Peak and keep it close to this computer. Disconnect the phone app first; the device accepts one connection at a time."
+                    ? "Another computer running QuickPuff has the " + root.kind + ". Take it back to use it here; that computer will let go and pick it up again when you return to it."
+                    : "Wake the " + root.kind + " and keep it close to this computer. Disconnect the phone app first; the device accepts one connection at a time."
               color: root.dim
               font.family: root.fontFamily
               font.pixelSize: Style.font.bodySmall

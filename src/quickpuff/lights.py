@@ -15,6 +15,8 @@ HEX6 = re.compile(r"#?([0-9a-fA-F]{6})$")
 
 # The LED regions one colour claims in the app's "No animation" mood (ogOffsets row 1).
 SINGLE_COLOR_OFFSETS = [0, 0, 0, 0, 0, 0, 65536, 0, 0, 65536, 0, 0, 65536, 65536, 0, 0, 65536, 65536, 65536, 0]
+# The same on the Proxy's 12 LEDs (the app's toadOffsets row 1): all of them.
+PROXY_SINGLE_COLOR_OFFSETS = [0] * 12
 
 
 def normalize_color(color: str) -> str:
@@ -37,7 +39,8 @@ def rgbt_to_hex(raw: bytes) -> str | None:
     return None
 
 
-def solid_color_payload(color: str) -> dict[str, Any]:
+def solid_color_payload(color: str, family: str = "peak") -> dict[str, Any]:
+    offsets = PROXY_SINGLE_COLOR_OFFSETS if family == "proxy" else SINGLE_COLOR_OFFSETS
     return {
         "lamp": {
             "name": "pikaled2",
@@ -47,7 +50,7 @@ def solid_color_payload(color: str) -> dict[str, Any]:
                 "anim": 1,
                 "plNum": 0,
                 "plDenom": 1,
-                "offset": list(SINGLE_COLOR_OFFSETS),
+                "offset": list(offsets),
                 "color": [normalize_color(color)],
                 "colorLen": 32,
             },

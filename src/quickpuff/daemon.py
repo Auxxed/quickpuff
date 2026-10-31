@@ -42,7 +42,7 @@ from .moods import MAX_COLORS as MAX_CYCLE_COLORS
 from .moods import normalize_style, surprise_pick
 from . import saved_lights
 from .presence import SeatPresence
-from .product_info import is_proxy
+from .product_info import FAMILY_NAMES, family_of
 from .utils import PuffcoUtils, clamp_byte
 from .vapor import snap as snap_vapor
 from .vapor import value_for as vapor_value
@@ -228,8 +228,60 @@ LOCAL_COMMANDS = frozenset(
         "wrapped",
         "rename_saved_light",
         "delete_saved_light",
+        "devices",
+        "forget_device",
     }
 )
+
+# Settings that belong to one device rather than to QuickPuff: a ramp tuned on
+# the Peak's second profile means nothing on the Proxy's, and the lantern
+# light to give back is the one that device had. The connected device's sit at
+# the top level of the config, where the code reads them; the others wait
+# under "device_settings", keyed by serial, until that device connects again.
+DEVICE_SETTINGS = ("ramps", "ramp_method", "ramp_probed", "lantern_before", "surprise_last", "battery_rated_mah")
+# Devices remembered for the switcher, most recently connected first.
+MAX_KNOWN_DEVICES = 8
+
+
+def swap_device_settings(cfg: dict[str, Any], old_serial: str, new_serial: str) -> dict[str, Any]:
+    """The config with old_serial's own settings put away and new_serial's
+    brought back. The same dict when there's nothing to swap, including the
+    first connect ever, whose settings then belong to that device."""
+    if not old_serial or not new_serial or old_serial == new_serial:
+        return cfg
+    cfg = dict(cfg)
+    stash = cfg.get("device_settings")
+    stash = dict(stash) if isinstance(stash, dict) else {}
+    stash[old_serial] = {k: cfg.pop(k) for k in DEVICE_SETTINGS if k in cfg}
+    mine = stash.pop(new_serial, None)
+    if isinstance(mine, dict):
+        cfg.update({k: v for k, v in mine.items() if k in DEVICE_SETTINGS})
+    cfg["device_settings"] = stash
+    return cfg
+
+
+def remember_device(devices: Any, snap: dict[str, Any], now: float) -> list[dict[str, Any]]:
+    """The known-devices list with the one in `snap` moved to the front."""
+    serial = str(snap.get("serial") or "")
+    mac = str(snap.get("device_mac") or "")
+    product = snap.get("product") if isinstance(snap.get("product"), dict) else {}
+    entry = {
+        "serial": serial,
+        "mac": mac,
+        "name": str(snap.get("device_name") or ""),
+        "family": family_of(product),
+        "label": str(product.get("label") or ""),
+        "colorway": str(product.get("marketing_name") or ""),
+        "last_seen": int(now),
+    }
+    others = [
+        d
+        for d in (devices if isinstance(devices, list) else [])
+        if isinstance(d, dict)
+        and str(d.get("serial") or "") != serial
+        and not (mac and str(d.get("mac") or "").lower() == mac.lower())
+    ]
+    return [entry, *others][:MAX_KNOWN_DEVICES]
 
 
 def notify_text(text: Any, limit: int) -> str:
@@ -573,7 +625,7 @@ class QuickPuffDaemon:
         self.status.update(self._ramp_fields())
         self.status["daily_limit"] = self.daily_limit
         self.status["weekly_recap"] = self.weekly_recap
-        self.status["saved_lights"] = saved_lights.listing()
+        self._refresh_device_fields()
         self.status.update(self._clean_fields())
 
     @staticmethod
@@ -582,6 +634,8 @@ class QuickPuffDaemon:
             "connected": False,
             "device_name": "",
             "device_mac": "",
+            "family": "peak",
+            "devices": [],
             "product": {},
             "serial": "",
             "firmware": "",
@@ -688,7 +742,7 @@ class QuickPuffDaemon:
         snap.update(self._ramp_fields())
         snap["daily_limit"] = self.daily_limit
         snap["weekly_recap"] = self.weekly_recap
-        snap["saved_lights"] = saved_lights.listing()
+        snap["saved_lights"] = saved_lights.listing(self._family())
         snap.update(self._clean_fields(snap.get("total_dabs", self.status.get("total_dabs"))))
         if (
             snap.get("operating_state_id") == int(OperatingState.HEAT_CYCLE_PREHEAT)
@@ -705,7 +759,11 @@ class QuickPuffDaemon:
         self._stamp_local(snap)
         if "battery_capacity_raw" in snap:
             self._battery_raw = snap.pop("battery_capacity_raw")
-            snap.update(history.battery_capacity_fields(self._battery_raw, load_config().get("battery_rated_mah")))
+            snap.update(
+                history.battery_capacity_fields(
+                    self._battery_raw, load_config().get("battery_rated_mah"), snap.get("family") or self._family()
+                )
+            )
         total = snap.get("total_dabs")
         history.record_total(total)
         if total is None:
@@ -873,7 +931,7 @@ class QuickPuffDaemon:
         # holding the Peak. Counting it made a short link look like a long one.
         self._link_started = time.monotonic()
         try:
-            await ble.require_peak_pro()
+            await ble.require_supported()
         except Exception:
             try:
                 await ble.disconnect()
@@ -887,13 +945,10 @@ class QuickPuffDaemon:
         if not profiles:
             # Keep the profiles already shown; this read skipped them.
             snap.pop("profiles", None)
-        if is_proxy(snap.get("product")):
-            await ble.disconnect()
-            self.device = None
-            raise RuntimeError("That device is a Proxy/Pivot. QuickPuff only talks to Peak Pro.")
         serial = str(snap.get("serial") or "")
-        # Each Peak keeps its own usage and cleaning countdown, so pick this
-        # Peak's before the snapshot records anything.
+        # Each device keeps its own usage, cleaning countdown, ramps and
+        # lantern light, so pick this one's before the snapshot records anything.
+        self._switch_device_settings(serial)
         history.use_device(serial)
         self._load_clean(serial or None)
         self.preheat_scale = history.preheat_scale()
@@ -908,10 +963,12 @@ class QuickPuffDaemon:
                 "device_mac": snap.get("device_mac") or mac or "",
                 "device_name": snap.get("device_name") or name or "",
                 "last_serial": serial or latest.get("last_serial") or "",
-                # Connected on purpose: come back to this Peak after a restart.
+                # Connected on purpose: come back to this device after a restart.
                 "auto_connect": True,
+                "devices": remember_device(latest.get("devices"), {**snap, "device_mac": snap.get("device_mac") or mac or ""}, time.time()),
             }
         )
+        self._refresh_device_fields()
         self._end_rest()
         self._yielded = False
         self.status["handed_off"] = False
@@ -954,14 +1011,16 @@ class QuickPuffDaemon:
             self.status["usage_syncing"] = end - start > 50
             if self.status["usage_syncing"]:
                 await self._broadcast_event("status", self.status)
+            # The Proxy keeps its log in the newer "log-2" layout.
+            version = 2 if getattr(dev, "family", None) == "proxy" else 1
             try:
                 entries = [
-                    audit.parse_entry(i, await dev.read_log_entry(i)) for i in range(start, end)
+                    audit.parse_entry(i, await dev.read_log_entry(i), version) for i in range(start, end)
                 ]
             finally:
                 self.status["usage_syncing"] = False
             clock = await dev.get_device_clock()
-            found = audit.sessions(entries, clock, time.time())
+            found = audit.sessions(entries, clock, time.time(), version)
             added = history.record_device_sessions(found, last_index=max(end - 1, start - 1), serial=serial)
             self._preheat_backfilled = True
             if backfill:
@@ -977,6 +1036,10 @@ class QuickPuffDaemon:
         """The Peak's fault log, read incrementally and cached for this session."""
         async with self._fault_lock:
             dev = self._require_device()
+            if getattr(dev, "family", None) == "proxy":
+                # faults.py reads the Peak's fault records; the Proxy's are
+                # laid out differently and aren't decoded yet.
+                return {"faults": [], "read": 0, "unsupported": True}
             serial = str(self.status.get("serial") or "")
             begin, end = await dev.get_log_bounds("flt")
             cache = self._fault_cache
@@ -1046,7 +1109,7 @@ class QuickPuffDaemon:
         self.status.update(self._ramp_fields())
         self.status["daily_limit"] = self.daily_limit
         self.status["weekly_recap"] = self.weekly_recap
-        self.status["saved_lights"] = saved_lights.listing()
+        self._refresh_device_fields()
         self.status.update(self._clean_fields())
         await self._broadcast_event("status", self.status)
         return self.status
@@ -1654,7 +1717,61 @@ class QuickPuffDaemon:
             pass
 
     def _peak_name(self) -> str:
-        return str(self.status.get("device_name") or "Peak Pro")
+        return str(self.status.get("device_name") or FAMILY_NAMES[self._family()])
+
+    def _family(self) -> str:
+        """"peak" or "proxy": the connected device, else the last one seen."""
+        dev = self.device
+        if dev is not None and getattr(dev, "family", None):
+            return dev.family
+        return "proxy" if self.status.get("family") == "proxy" else "peak"
+
+    def _kind(self) -> str:
+        """What to call the device in a sentence: "Peak" or "Proxy"."""
+        return "Proxy" if self._family() == "proxy" else "Peak"
+
+    def _switch_device_settings(self, serial: str) -> None:
+        cfg = load_config()
+        swapped = swap_device_settings(cfg, str(cfg.get("last_serial") or ""), serial)
+        if swapped is not cfg:
+            self._save_quietly(swapped)
+            log.info("Using %s's own ramps, lantern light and Surprise memory", serial)
+
+    def _refresh_device_fields(self) -> None:
+        """Status that depends on which device is connected."""
+        cfg = load_config()
+        current = str(self.status.get("serial") or "")
+        known = cfg.get("devices") if isinstance(cfg.get("devices"), list) else []
+        self.status["devices"] = [
+            {**d, "current": bool(current) and d.get("serial") == current} for d in known if isinstance(d, dict)
+        ]
+        self.status["saved_lights"] = saved_lights.listing(self._family())
+        self.status.update(self._ramp_fields())
+
+    async def _forget_device(self, serial: str, mac: str) -> dict[str, Any]:
+        """Drop a device from the switcher, with the settings it kept."""
+        serial, mac = serial.strip(), mac.strip().lower()
+        if not serial and not mac:
+            raise ValueError("Say which device to forget")
+        current = str(self.status.get("serial") or "")
+        if self.device and self.device.is_connected and serial and serial == current:
+            raise ValueError("That's the connected device; switch to another one first")
+        cfg = load_config()
+        devices = cfg.get("devices") if isinstance(cfg.get("devices"), list) else []
+        gone = [
+            d for d in devices
+            if isinstance(d, dict)
+            and ((serial and d.get("serial") == serial) or (mac and str(d.get("mac") or "").lower() == mac))
+        ]
+        if not gone:
+            raise ValueError("QuickPuff doesn't know that device")
+        cfg["devices"] = [d for d in devices if d not in gone]
+        stash = cfg.get("device_settings") if isinstance(cfg.get("device_settings"), dict) else {}
+        cfg["device_settings"] = {k: v for k, v in stash.items() if k not in {d.get("serial") for d in gone}}
+        save_config(cfg)
+        self._refresh_device_fields()
+        await self._broadcast_event("status", self.status)
+        return {"devices": self.status["devices"]}
 
     async def _notify_clean(self) -> None:
         title = f"{self._peak_name()} needs a clean"
@@ -1730,26 +1847,30 @@ class QuickPuffDaemon:
                 cfg = load_config()
                 ours = cfg.get("surprise_last") or {}
                 raw = await dev.get_profile_colour_raw(index)
+                family = getattr(dev, "family", None) or "peak"
                 ident = saved_lights.light_id(raw)
                 known = {x["id"] for x in saved_lights.listing()}
                 if ident != ours.get(str(index)) and ident not in known:
                     name = f"{self._profile_name(index)} before Surprise"
                     try:
-                        saved_lights.save(name, raw)
+                        saved_lights.save(name, raw, family)
                         log.info("Surprise: saved %s's light as %r", self._profile_name(index), name)
                     except ValueError as exc:
                         log.warning("Surprise: left the light alone, it couldn't be saved first: %s", exc)
                         return
-                api = await dev.get_api_version()
+                # Firmware revisions are the Peak's; every Proxy takes Dynamic
+                # Inhale, and its Lava Lamp and Confetti aren't built yet.
+                api = await dev.get_api_version() if family == "peak" else 0
+                inhale_ok = family == "proxy" or api >= PuffcoUtils.revision_string_to_number("AG")
                 look = surprise_pick(
                     self._surprise_rng,
-                    advanced=api >= PuffcoUtils.revision_string_to_number("AF"),
+                    advanced=family == "peak" and api >= PuffcoUtils.revision_string_to_number("AF"),
                     # Never "change" to the light it's already wearing.
-                    saved_ids=[x["id"] for x in saved_lights.listing() if x["id"] != ident],
+                    saved_ids=[x["id"] for x in saved_lights.listing(family) if x["id"] != ident],
                     last=cfg.get("surprise_key"),
                 )
                 if "saved" in look:
-                    new_raw = saved_lights.get_raw(look["saved"])
+                    new_raw = saved_lights.get_raw(look["saved"], family)
                     await dev.set_profile_light_raw(index, new_raw)
                     new_id = look["saved"]
                     shown = saved_lights.describe(new_raw)
@@ -1761,7 +1882,7 @@ class QuickPuffDaemon:
                     )
                 else:
                     # A light that followed your inhale keeps doing so (the Peak drops it before AG).
-                    inhale = saved_lights.reacts_to_inhale(raw) and api >= PuffcoUtils.revision_string_to_number("AG")
+                    inhale = saved_lights.reacts_to_inhale(raw) and inhale_ok
                     await dev.set_profile_cycle(index, look["style"], look["colors"], look["tempo"], inhale=inhale)
                     new_id = saved_lights.light_id(await dev.get_profile_colour_raw(index))
                     self._patch_profile(
@@ -1774,7 +1895,7 @@ class QuickPuffDaemon:
                 cfg["surprise_last"] = {**(cfg.get("surprise_last") or {}), str(index): new_id}
                 cfg["surprise_key"] = look["key"]
                 self._save_quietly(cfg)
-                self.status["saved_lights"] = saved_lights.listing()
+                self.status["saved_lights"] = saved_lights.listing(family)
                 log.info("Surprise: %s gets %s next", self._profile_name(index), look["key"])
             await self._broadcast_event("status", self.status)
         except Exception as exc:
@@ -2506,6 +2627,11 @@ class QuickPuffDaemon:
             return await self._connect(args.get("device_name"), args.get("device_mac"))
         if cmd == "disconnect":
             return await self._disconnect(forget=True)
+        if cmd == "devices":
+            self._refresh_device_fields()
+            return {"devices": self.status["devices"]}
+        if cmd == "forget_device":
+            return await self._forget_device(str(args.get("serial") or ""), str(args.get("mac") or ""))
         if cmd == "status":
             if args.get("watch"):
                 # The panel is open: poll at full speed while it keeps asking.
@@ -2780,8 +2906,8 @@ class QuickPuffDaemon:
             if index is not None:
                 index = _validate_index({"index": index})
             raw = await dev.get_profile_colour_raw(index)
-            entry = saved_lights.save(args.get("name"), raw)
-            self.status["saved_lights"] = saved_lights.listing()
+            entry = saved_lights.save(args.get("name"), raw, self._family())
+            self.status["saved_lights"] = saved_lights.listing(self._family())
             self._patch_profile(index, light_id=entry["id"])
             await self._broadcast_event("status", self.status)
             return entry
@@ -2790,7 +2916,7 @@ class QuickPuffDaemon:
             if index is not None:
                 index = _validate_index({"index": index})
             ident = str(args.get("id") or "")
-            raw = saved_lights.get_raw(ident)
+            raw = saved_lights.get_raw(ident, self._family())
             await dev.set_profile_light_raw(index, raw)
             self._set_lantern(True)
             look = saved_lights.describe(raw)
@@ -2803,12 +2929,12 @@ class QuickPuffDaemon:
             return self._refresh_profiles_soon()
         if cmd == "rename_saved_light":
             saved_lights.rename(str(args.get("id") or ""), args.get("name"))
-            self.status["saved_lights"] = saved_lights.listing()
+            self.status["saved_lights"] = saved_lights.listing(self._family())
             await self._broadcast_event("status", self.status)
             return {"saved_lights": self.status["saved_lights"]}
         if cmd == "delete_saved_light":
             saved_lights.delete(str(args.get("id") or ""))
-            self.status["saved_lights"] = saved_lights.listing()
+            self.status["saved_lights"] = saved_lights.listing(self._family())
             await self._broadcast_event("status", self.status)
             return {"saved_lights": self.status["saved_lights"]}
         if cmd == "set_stealth":

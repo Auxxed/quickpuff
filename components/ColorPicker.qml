@@ -300,7 +300,7 @@ BorderSurface {
         wrapMode: Text.WordWrap
         text: hexField.bad ? "That's not a colour. Try #ff6a1a."
           : panel.cycleOn ? "Cycling: choose a colour here, then + in Color cycle adds it."
-          : "Let go of the wheel or press Enter to send it to the Peak."
+          : "Let go of the wheel or press Enter to send it to the " + panel.kind + "."
         color: hexField.bad ? panel.urgent : panel.dim
         font.family: panel.fontFamily
         font.pixelSize: Style.font.caption

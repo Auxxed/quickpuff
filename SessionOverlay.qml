@@ -148,6 +148,7 @@ PanelWindow {
   onTempFChanged: if ((phase !== "session" && phase !== "ready") || !isFinite(heldF) || Math.abs(tempF - heldF) >= 3) heldF = tempF
   readonly property bool demo: !!(st.demo && st.demo.badge)
   readonly property string colorway: st.product ? String(st.product.marketing_name || "") : ""
+  readonly property string artModel: st.family === "proxy" ? "proxy" : "peak"
   readonly property real totalS: Number(st.state_total_s) > 0 ? Number(st.state_total_s) : NaN
   readonly property real elapsedS: isFinite(Number(st.state_elapsed_s))
     ? Number(st.state_elapsed_s) + Math.max(0, nowMs - sampledAt) / 1000 : NaN
@@ -545,6 +546,7 @@ PanelWindow {
     // The Peak, big, rising into place.
     PeakArt {
       id: peak
+      model: show.artModel
       panel: palette
       height: show.height * 0.6
       width: height / 2
@@ -1060,6 +1062,7 @@ PanelWindow {
 
     PeakArt {
       id: miniPeak
+      model: show.artModel
       panel: palette
       height: card.h - 24 * show.u
       width: height / 2

@@ -10,6 +10,10 @@ Bluetooth traffic.
 - migrtn1 lamps (Lava Lamp, Confetti) run a particle simulation on the Peak
   itself and need firmware AF or newer.
 
+The Proxy (the app's "toad") runs the same pikaled2 lamps on its 12 LEDs
+with offsets of its own; pass family="proxy". Its Lava Lamp and Confetti use
+another particle engine (partphy2) that isn't ported yet.
+
 `decode_cycle` reads a lamp back into style, colours and tempo.
 """
 
@@ -53,6 +57,30 @@ ZERO_OFFSETS = [0] * 20
 CONFETTI_PATHS = [[[6, 255]], [[13, 255]], [[12, 255]], [[9, 255]], [[8, 255]], [[8, 255]], [[15, 255]], [[11, 127], [14, 127]], [[7, 255]], [[10, 255]], [[-1, 255]], [[-1, 255]], [[10, 127], [11, 127]], [[15, 127], [14, 127]], [[-1, 255]], [[-1, 255]]]
 LAVA_PATHS = [[[6, 205], [8, 26], [13, 26]], [[13, 230], [6, 26]], [[12, 230], [9, 26]], [[9, 205], [8, 26], [12, 26]], [[8, 230], [9, 26]], [[8, 230], [6, 26]], [[13, 51], [15, 102], [7, 26], [14, 77]], [[10, 51], [11, 77], [14, 77], [15, 77]], [[7, 255]], [[12, 51], [10, 102], [7, 26], [11, 77]], [[11, 102], [-1, 154]], [[10, 51], [14, 51], [-1, 154]], [[10, 102], [11, 102], [14, 51]], [[15, 102], [14, 102], [11, 51]], [[15, 51], [11, 51], [-1, 154]], [[14, 102], [-1, 154]]]
 MIGRATION_SOURCES = [[0, 43], [1, 43], [2, 43], [3, 43], [4, 43], [5, 43]]
+
+# The Proxy's offsets (the app's toadArrayOffsets). A nested [a, b, c, d]
+# entry is passed through as the app writes it.
+PROXY_ZERO_OFFSETS = [0] * 12
+PROXY_DISCO_OFFSETS = [18773, 17067, 15360, 13653, 11947, 10240, 8533, 6827, 5120, 3413, 1707, 0]
+PROXY_SPLIT_OFFSETS = {
+    2: [7680, 0, 7680, 15360, [23040, 160, 7680, 160], 0, 33280, 25600, 33280, 0, [23040, 160, 7680, 160], 15360],
+    3: [7680, 0, 7680, 15360, [23040, 160, 7680, 160], 0, 53760, 46080, 53760, 0, [23040, 160, 7680, 160], 15360],
+    4: [7680, 0, 7680, 15360, [23040, 160, 69120, 160], 61440, 53760, 46080, 53760, 61440, [23040, 160, 69120, 160], 15360],
+    5: [7680, 0, 7680, 15360, [23040, 160, 7680, 160], 0, 74240, 66560, 74240, 0, [23040, 160, 7680, 160], 15360],
+    6: [7680, 0, 7680, 15360, [23040, 160, 89600, 160], 81920, 74240, 66560, 74240, 81920, [23040, 160, 89600, 160], 15360],
+}
+PROXY_FILL_OFFSETS = [5973, 10240, 14507, 18087, 20480, 18087, 14507, 10240, 5973, 2393, 0, 2393]
+# Breathe was retired before the Proxy, so the app has no Proxy lamp for it.
+PROXY_STYLES = ("fade", "spin", "disco", "split", "fill")
+
+
+def styles_for(family: str) -> tuple[str, ...]:
+    """The styles a device can run: "peak" or "proxy"."""
+    return PROXY_STYLES if family == "proxy" else STYLES
+
+
+def _copy_offsets(offsets: list) -> list:
+    return [list(v) if isinstance(v, list) else v for v in offsets]
 
 
 def _js_round(value: float) -> int:
@@ -223,7 +251,7 @@ def _tempo_cpm(tempo: float) -> float:
     return tempo * tempo * 480
 
 
-def _pikaled2(style: str, user: list[str], tempo: float, inhale: bool) -> dict[str, Any]:
+def _pikaled2(style: str, user: list[str], tempo: float, inhale: bool, proxy: bool = False) -> dict[str, Any]:
     n = len(user)
     cpm = _tempo_cpm(tempo)
     if style == "spin":
@@ -245,7 +273,7 @@ def _pikaled2(style: str, user: list[str], tempo: float, inhale: bool) -> dict[s
         "anim": 1,
         "plNum": 0,
         "plDenom": 0,
-        "offset": list(ZERO_OFFSETS),
+        "offset": list(PROXY_ZERO_OFFSETS if proxy else ZERO_OFFSETS),
         "color": lchycle(user, table_len, steady),
         "colorLen": table_len,
         "diFrac": 1 if inhale else 0,
@@ -255,12 +283,16 @@ def _pikaled2(style: str, user: list[str], tempo: float, inhale: bool) -> dict[s
     elif style == "breathe":
         param["anim"] = 5
     elif style == "disco":
-        param.update(offset=[_js_round(v * n) for v in DISCO_OFFSETS], plDenom=phase_lock)
+        base = PROXY_DISCO_OFFSETS if proxy else DISCO_OFFSETS
+        param.update(offset=[_js_round(v * n) for v in base], plDenom=phase_lock)
     elif style == "split":
-        offsets = SPLIT_OFFSETS_2 if n == 2 else SPLIT_OFFSETS_4 if n <= 4 else SPLIT_OFFSETS_6
-        param.update(offset=list(offsets), plDenom=phase_lock)
+        if proxy:
+            offsets = PROXY_SPLIT_OFFSETS[min(n, 6)]
+        else:
+            offsets = SPLIT_OFFSETS_2 if n == 2 else SPLIT_OFFSETS_4 if n <= 4 else SPLIT_OFFSETS_6
+        param.update(offset=_copy_offsets(offsets), plDenom=phase_lock)
     elif style == "fill":
-        param.update(offset=list(FILL_OFFSETS), plDenom=phase_lock)
+        param.update(offset=list(PROXY_FILL_OFFSETS if proxy else FILL_OFFSETS), plDenom=phase_lock)
     return {"lamp": {"name": "pikaled2", "param": param}}
 
 
@@ -318,14 +350,23 @@ def _migrtn1(style: str, user: list[str], tempo: float, inhale: bool) -> dict[st
     return {"lamp": {"name": "migrtn1", "param": param}}
 
 
-def cycle_payload(style: str, colors: list[str], *, tempo: float = 0.5, inhale: bool = False) -> dict[str, Any]:
+def cycle_payload(
+    style: str,
+    colors: list[str],
+    *,
+    tempo: float = 0.5,
+    inhale: bool = False,
+    family: str = "peak",
+) -> dict[str, Any]:
     """The lamp that animates `colors`, as the Puffco app would write it.
 
     `tempo` is 0..1 (the app's tempo slider). `inhale` is the app's Dynamic
     Inhale, which lets the lights react while you pull. Styles that need two
-    colours cycle a single one against black.
+    colours cycle a single one against black. `family` is "peak" or "proxy".
     """
     style = normalize_style(style)
+    if style not in styles_for(family):
+        raise ValueError(f"{style.title()} isn't available on the Proxy yet")
     user = [normalize_color(c) for c in colors][:MAX_COLORS]
     if not user:
         raise ValueError("A colour cycle needs at least one colour")
@@ -335,7 +376,7 @@ def cycle_payload(style: str, colors: list[str], *, tempo: float = 0.5, inhale: 
     tempo = max(0.1, min(1.0, float(tempo)))
     if style in ADVANCED_STYLES:
         return _migrtn1(style, user, tempo, inhale)
-    return _pikaled2(style, user, tempo, inhale)
+    return _pikaled2(style, user, tempo, inhale, proxy=family == "proxy")
 
 
 def decode_cycle(decoded: Any) -> dict[str, Any] | None:
@@ -383,13 +424,13 @@ def decode_cycle(decoded: Any) -> dict[str, Any] | None:
         style = "breathe"
     elif anim != 1:
         style = "custom"
-    elif offsets == ZERO_OFFSETS or not any(offsets):
+    elif not any(offsets):
         style = "fade"
-    elif offsets == [_js_round(v * n) for v in DISCO_OFFSETS]:
+    elif offsets in ([_js_round(v * n) for v in DISCO_OFFSETS], [_js_round(v * n) for v in PROXY_DISCO_OFFSETS]):
         style = "disco"
-    elif offsets in (SPLIT_OFFSETS_2, SPLIT_OFFSETS_4, SPLIT_OFFSETS_6):
+    elif offsets in (SPLIT_OFFSETS_2, SPLIT_OFFSETS_4, SPLIT_OFFSETS_6, *PROXY_SPLIT_OFFSETS.values()):
         style = "split"
-    elif offsets == FILL_OFFSETS:
+    elif offsets in (FILL_OFFSETS, PROXY_FILL_OFFSETS):
         style = "fill"
     else:
         style = "custom"

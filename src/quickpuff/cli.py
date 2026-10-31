@@ -1,4 +1,4 @@
-"""quickpuff — Peak Pro companion CLI. No args prints usage."""
+"""quickpuff — Peak Pro and Proxy companion CLI. No args prints usage."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def low_battery_heat_warning(data: dict) -> str | None:
     plugged = (data.get("charge_source") or "Unplugged") != "Unplugged"
     if plugged or battery > LOW_HEAT_BATTERY:
         return None
-    return f"Battery {battery}%: the Peak may refuse to heat. Plug it in first."
+    return f"Battery {battery}%: the {_kind(data)} may refuse to heat. Plug it in first."
 
 
 def format_eta(seconds: Any) -> str:
@@ -122,6 +122,46 @@ def _profile_temp(data: dict, units: str) -> str:
     return ""
 
 
+def _kind(data: dict) -> str:
+    """What to call the device in a sentence: "Peak" or "Proxy"."""
+    return "Proxy" if data.get("family") == "proxy" else "Peak"
+
+
+def pick_device(devices: list[dict[str, Any]], target: str | None) -> dict[str, Any]:
+    """The known device `target` names: "peak", "proxy", part of its name,
+    its MAC or serial. No target means the most recent one not connected,
+    so `quickpuff switch` flips between two devices."""
+    if not devices:
+        raise SystemExit("No devices yet. Connect one first (quickpuff scan, then quickpuff connect --mac ...).")
+    if not target:
+        others = [d for d in devices if not d.get("current")]
+        if not others:
+            raise SystemExit("Only one device is known. Connect another one first.")
+        return others[0]
+    wanted = target.strip().lower()
+    for test in (
+        lambda d: wanted in (str(d.get("mac") or "").lower(), str(d.get("serial") or "").lower()),
+        lambda d: wanted == str(d.get("family") or ""),
+        lambda d: wanted in str(d.get("name") or "").lower() or wanted in str(d.get("label") or "").lower(),
+    ):
+        found = [d for d in devices if test(d)]
+        if len(found) == 1:
+            return found[0]
+        if len(found) > 1:
+            raise SystemExit(f"{target!r} matches more than one device: " + ", ".join(d.get("name") or d.get("mac") for d in found))
+    raise SystemExit(f"No known device matches {target!r}. See quickpuff devices.")
+
+
+def print_devices(devices: list[dict[str, Any]]) -> None:
+    if not devices:
+        print("No devices yet. Connect one first.")
+        return
+    for d in devices:
+        mark = "*" if d.get("current") else " "
+        label = f"  ({d['label']})" if d.get("label") else ""
+        print(f"{mark} {d.get('name') or '?':<20} {d.get('mac') or '':<18}{label}")
+
+
 def print_status(data: dict, as_json: bool, units: str | None = None) -> None:
     if as_json:
         # The shell's settings from this process's own read of config.json,
@@ -137,7 +177,7 @@ def print_status(data: dict, as_json: bool, units: str | None = None) -> None:
         else:
             print("Disconnected")
         return
-    product = (data.get("product") or {}).get("label") or "Peak Pro"
+    product = (data.get("product") or {}).get("label") or ("Proxy" if data.get("family") == "proxy" else "Peak Pro")
     # A demo looks like the real thing everywhere; say so here at least.
     demo = "  ·  demo" if (data.get("demo") or {}).get("badge") else ""
     print(f"{data.get('device_name')}  ·  {product}{demo}")
@@ -302,9 +342,9 @@ def print_waybar(data: dict) -> None:
     # the resting style, which already means "let go, last reading shown".
     handed_off = not connected and not resting and bool(data.get("handed_off"))
     if resting or handed_off:
-        css, text = "resting", battery_text if battery else "Peak"
+        css, text = "resting", battery_text if battery else _kind(data)
     elif not connected:
-        text = "Peak"
+        text = _kind(data)
     elif state_id == 7:
         css, text = "preheat", f"{temp or 'heat'} ↑"
         if (left := _seconds_left(data)) is not None:
@@ -423,7 +463,7 @@ async def light_command(args: argparse.Namespace, raw: bool) -> int:
 async def async_main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="quickpuff",
-        description="QuickPuff — Peak Pro companion for Linux",
+        description="QuickPuff — Peak Pro and Proxy companion for Linux",
     )
     parser.add_argument("--json", action="store_true", help="Print raw JSON")
     parser.add_argument(
@@ -446,6 +486,11 @@ async def async_main(argv: list[str] | None = None) -> int:
     conn.add_argument("--name", default="")
     conn.add_argument("--mac", default="")
     sub.add_parser("disconnect")
+    sub.add_parser("devices", help="The Peaks and Proxies QuickPuff knows; * is the connected one")
+    switch = sub.add_parser("switch", help="Connect to another known device (no name: the last other one)")
+    switch.add_argument("target", nargs="?", help="peak, proxy, part of its name, or its MAC")
+    forget = sub.add_parser("forget", help="Drop a device from the list, with the settings it kept")
+    forget.add_argument("target", help="peak, proxy, part of its name, or its MAC")
     sub.add_parser("status")
     sub.add_parser("refresh")
     sub.add_parser("waybar", help="One-shot status JSON for the bar widget")
@@ -642,11 +687,11 @@ async def async_main(argv: list[str] | None = None) -> int:
         else:
             devices = result.get("devices") or []
             if not devices:
-                print("No Peak Pro found. Wake it and keep it near the PC.")
+                print("No Peak Pro or Proxy found. Wake it and keep it near the PC.")
                 return 0
             for d in devices:
                 rssi = f"  rssi {d['rssi']}" if d.get("rssi") else ""
-                print(f"{d.get('name') or 'Peak Pro':<20} {d.get('address')}{rssi}")
+                print(f"{d.get('name') or 'Puffco':<20} {d.get('address')}{rssi}")
     elif cmd == "connect":
         print_status(
             await call(
@@ -658,6 +703,28 @@ async def async_main(argv: list[str] | None = None) -> int:
         )
     elif cmd == "disconnect":
         print_status(await call("disconnect"), raw)
+    elif cmd == "devices":
+        result = await call("devices")
+        if raw:
+            print(json.dumps(result, indent=2))
+        else:
+            print_devices(result.get("devices") or [])
+    elif cmd == "switch":
+        target = pick_device((await call("devices")).get("devices") or [], args.target)
+        if target.get("current"):
+            print(f"Already on {target.get('name') or target.get('mac')}")
+            return 0
+        print_status(
+            await call("connect", {"device_mac": target.get("mac") or "", "device_name": target.get("name") or ""}, timeout=90),
+            raw,
+        )
+    elif cmd == "forget":
+        target = pick_device((await call("devices")).get("devices") or [], args.target)
+        result = await call("forget_device", {"serial": target.get("serial") or "", "mac": target.get("mac") or ""})
+        if raw:
+            print(json.dumps(result, indent=2))
+        else:
+            print(f"Forgot {target.get('name') or target.get('mac')}")
     elif cmd == "status":
         # Marks someone as watching, so the daemon polls the Peak at full speed.
         print_status(await call("status", {"watch": True}), raw)
