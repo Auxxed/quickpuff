@@ -12,7 +12,7 @@ break it. It works with the **Peak Pro only**; Proxy and Pivot are rejected.
 
 <p align="center">
   <img src="screenshots/demo.webp" width="376" alt="A heat cycle in the QuickPuff panel: preheating with the live heat curve, ready, the session countdown, and the summary of the last session"><br>
-  <sub><a href="https://github.com/Auxxed/quickpuff/releases/download/v0.7.0/quickpuff-0.7.0-trailer.mp4">Watch the 48-second trailer</a>: Showtime, the sounds and every ready show</sub>
+  <sub><a href="https://github.com/Auxxed/quickpuff/releases/download/v0.9.2/quickpuff-0.9.2-trailer.mp4">Watch the 60-second trailer</a>: Showtime, the panel, all 14 ready shows and Wrapped</sub>
 </p>
 
 <table>
