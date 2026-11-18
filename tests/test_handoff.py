@@ -577,6 +577,83 @@ def test_uncontended_backoff_climbs_and_stops_hammering():
     assert RECONNECT_BACKOFF_GROWTH > 1.0
 
 
+NOT_FOUND = (
+    "Bluetooth connect failed (BleakDeviceNotFoundError: Device with address "
+    "AA:BB:CC:11:22:33 was not found.). Tap the device to wake it, keep it close, and try again."
+)
+TIMED_OUT = (
+    "Bluetooth connect failed (TimeoutError: TimeoutError). "
+    "Tap the device to wake it, keep it close, and try again."
+)
+
+
+def test_only_a_peak_bluez_cannot_see_counts_as_absent():
+    from quickpuff.daemon import peak_not_found
+
+    assert peak_not_found(ConnectionError(NOT_FOUND))
+    assert not peak_not_found(ConnectionError(TIMED_OUT))
+    assert not peak_not_found(RuntimeError("Client not connected"))
+
+
+def test_the_absent_wait_starts_after_enough_misses():
+    from quickpuff.daemon import ABSENT_AFTER_MISSES, ABSENT_BACKOFF_S, absent_delay
+
+    assert absent_delay(0, 2.0) == 2.0
+    assert absent_delay(ABSENT_AFTER_MISSES - 1, 60.0) == 60.0
+    assert absent_delay(ABSENT_AFTER_MISSES, 60.0) == ABSENT_BACKOFF_S
+    # A longer standoff (conceded to another computer) is never shortened.
+    assert absent_delay(ABSENT_AFTER_MISSES, ABSENT_BACKOFF_S * 2) == ABSENT_BACKOFF_S * 2
+
+
+def _run_retry(tmp_path, monkeypatch, failures, message):
+    """Drive the real reconnect loop: `failures` tries raise `message`, the
+    next one links. Returns every wait the loop asked for."""
+    import quickpuff.daemon as qd
+
+    d = make_daemon(tmp_path)
+    waits, tries = [], []
+    real_sleep = asyncio.sleep
+
+    async def fake_sleep(seconds):
+        waits.append(seconds)
+        await real_sleep(0)
+
+    async def fake_connect(name, mac):
+        tries.append(True)
+        if len(tries) <= failures:
+            raise ConnectionError(message)
+        d.device = FakePeak()
+        return d.status
+
+    monkeypatch.setattr(qd.asyncio, "sleep", fake_sleep)
+    d._connect = fake_connect
+
+    async def scenario():
+        d._schedule_reconnect()
+        await d._reconnect_task
+
+    asyncio.run(scenario())
+    assert len(tries) == failures + 1
+    return waits
+
+
+def test_a_peak_that_stays_missing_is_looked_for_rarely(tmp_path, monkeypatch):
+    """Seen live: 387 rounds of three ~45 s connects in one day while the
+    Peak was away. Once it has been missing for a while, look in rarely."""
+    from quickpuff.daemon import ABSENT_AFTER_MISSES, ABSENT_BACKOFF_S
+
+    waits = _run_retry(tmp_path, monkeypatch, ABSENT_AFTER_MISSES + 2, NOT_FOUND)
+    assert all(w < ABSENT_BACKOFF_S for w in waits[:ABSENT_AFTER_MISSES])
+    assert waits[ABSENT_AFTER_MISSES:] == [ABSENT_BACKOFF_S] * 3
+
+
+def test_a_peak_that_is_there_but_slow_keeps_the_normal_backoff(tmp_path, monkeypatch):
+    from quickpuff.daemon import ABSENT_AFTER_MISSES, RECONNECT_BACKOFF_CEILING_S
+
+    waits = _run_retry(tmp_path, monkeypatch, ABSENT_AFTER_MISSES + 4, TIMED_OUT)
+    assert max(waits) <= RECONNECT_BACKOFF_CEILING_S
+
+
 # --- the poll must not outlive its link --------------------------------------
 
 class PollingPeak(FakePeak):

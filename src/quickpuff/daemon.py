@@ -163,6 +163,13 @@ CONCEDED_BACKOFF_S = 300.0
 # knocking battery saver out of rest.
 RECONNECT_BACKOFF_GROWTH = 1.6
 RECONNECT_BACKOFF_CEILING_S = 60.0
+# A Peak BlueZ cannot even find (not advertising: off, flat, or in another
+# room) gains nothing from a try every minute: each round is three ~45 s
+# connects. Seen live: 387 rounds in one day with the Peak away, ~11k journal
+# lines in 4 days. After this many not-found rounds in a row, look in only
+# every ABSENT_BACKOFF_S. Pressing Connect still tries at once.
+ABSENT_AFTER_MISSES = 5
+ABSENT_BACKOFF_S = 600.0
 # Running a QuickPuff command claims the Peak for this machine: strikes clear,
 # and a seat logind calls away still counts as in use for this long.
 CLAIM_WINDOW_S = 120.0
@@ -383,6 +390,23 @@ def reconnect_delay(strikes: int, base: float) -> float:
 def next_backoff(base: float) -> float:
     """Grow the uncontended reconnect wait after a try that failed."""
     return min(base * RECONNECT_BACKOFF_GROWTH, RECONNECT_BACKOFF_CEILING_S)
+
+
+def peak_not_found(exc: BaseException) -> bool:
+    """Did the try fail because BlueZ could not see the Peak at all?
+
+    Only that case counts toward the long wait: a timeout or a refused link
+    means the Peak is right there and worth the normal backoff.
+    """
+    text = f"{exc.__class__.__name__}: {exc}"
+    return "DeviceNotFound" in text or "was not found" in text
+
+
+def absent_delay(misses: int, delay: float) -> float:
+    """Stretch the wait once the Peak has been missing for several rounds."""
+    if misses >= ABSENT_AFTER_MISSES:
+        return max(delay, ABSENT_BACKOFF_S)
+    return delay
 
 
 def conceded(handoff: bool, strikes: int) -> bool:
@@ -834,6 +858,7 @@ class QuickPuffDaemon:
 
         async def _retry():
             base = 2.0
+            misses = 0
             while self._want_connected and not (self.device and self.device.is_connected):
                 if not self._hold_allowed():
                     log.info("Handoff: nobody at this computer, leaving the Peak alone")
@@ -841,7 +866,14 @@ class QuickPuffDaemon:
                     return
                 # Reaching here means holding is allowed, so a locked seat is
                 # someone driving this machine over ssh: press on as normal.
-                delay = reconnect_delay(self._strikes, base)
+                delay = absent_delay(misses, reconnect_delay(self._strikes, base))
+                if misses == ABSENT_AFTER_MISSES:
+                    log.info(
+                        "The Peak has not been seen for %d tries; looking every %.0f min "
+                        "until it is back (Connect in the panel tries now)",
+                        misses,
+                        ABSENT_BACKOFF_S / 60,
+                    )
                 if conceded(self._handoff, self._strikes) and not self.status.get("handed_off"):
                     self.status["handed_off"] = True
                     log.info(
@@ -859,6 +891,7 @@ class QuickPuffDaemon:
                 except Exception as exc:
                     log.warning("Reconnect failed: %s", exc)
                     base = next_backoff(base)
+                    misses = misses + 1 if peak_not_found(exc) else 0
 
         self._reconnect_task = asyncio.create_task(_retry())
 
