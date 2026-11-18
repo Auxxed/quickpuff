@@ -47,12 +47,42 @@ BarWidget {
   // and the popout coordinator compares against slot.activeItem — so this
   // widget, not the nested panel, is the identity the bar tracks.
   readonly property bool opened: panelLoader.item ? panelLoader.item.opened === true : false
-  function open() { if (panelLoader.item) panelLoader.item.open() }
-  function close() { if (panelLoader.item) panelLoader.item.close() }
-  function togglePanel() { if (panelLoader.item) panelLoader.item.toggle() }
+  function open() {
+    if (panelLoader.item) panelLoader.item.open()
+    else root.requestPanel(true)
+  }
+  function close() {
+    root.pendingOpen = false
+    root.pendingPage = ""
+    if (panelLoader.item) panelLoader.item.close()
+  }
+  function togglePanel() {
+    if (panelLoader.item) panelLoader.item.toggle()
+    else root.requestPanel(!root.pendingOpen)
+  }
 
   readonly property bool popoutSwitchClosing: panelLoader.item ? panelLoader.item.popoutSwitchClosing === true : false
   function closeForPopoutSwitch() { if (panelLoader.item) panelLoader.item.closeForPopoutSwitch() }
+
+  // The panel is built the first time it's opened, not at startup. Its tree
+  // is most of this plugin's memory, there's a bar (so a copy) per monitor,
+  // and nothing else needs it while it's closed: its polls and animations
+  // wait on `opened`, and the label, the feed and the overlays live here.
+  // Once built it stays, so reopening is instant and what it has fetched is
+  // kept. An open, toggle or tab asked for before it exists waits here and
+  // is carried out in onLoaded, so the first click opens it in one go.
+  property bool pendingOpen: false
+  property string pendingPage: ""
+
+  function requestPanel(wanted) {
+    root.pendingOpen = wanted
+    if (wanted) panelLoader.active = true
+  }
+
+  function showPage(name) {
+    if (!panelLoader.item) root.pendingPage = name
+    else if ("page" in panelLoader.item) panelLoader.item.page = name
+  }
 
   Component.onCompleted: refresh()
   onBarChanged: injectPanel()
@@ -60,12 +90,21 @@ BarWidget {
 
   Loader {
     id: panelLoader
-    active: true
+    active: false
     source: Qt.resolvedUrl("Panel.qml")
     visible: false
     onLoaded: {
       root.injectPanel()
       Qt.callLater(root.injectPanel)
+      var panel = panelLoader.item
+      if (root.pendingOpen) {
+        root.pendingOpen = false
+        panel.open()
+      }
+      if (root.pendingPage !== "") {
+        if ("page" in panel) panel.page = root.pendingPage
+        root.pendingPage = ""
+      }
     }
   }
 
@@ -117,7 +156,7 @@ BarWidget {
     function openPage(name: string): void {
       if (root.pages.indexOf(name) < 0) return
       root.open()
-      if (panelLoader.item && "page" in panelLoader.item) panelLoader.item.page = name
+      root.showPage(name)
     }
   }
 
