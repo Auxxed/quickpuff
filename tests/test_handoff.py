@@ -593,6 +593,11 @@ def test_only_a_peak_bluez_cannot_see_counts_as_absent():
     assert peak_not_found(ConnectionError(NOT_FOUND))
     assert not peak_not_found(ConnectionError(TIMED_OUT))
     assert not peak_not_found(RuntimeError("Client not connected"))
+    # The Peak answered; only its services didn't resolve.
+    assert not peak_not_found(ConnectionError(
+        "Bluetooth connect failed (BleakCharacteristicNotFoundError: "
+        "Characteristic 0000fff1 was not found!). Tap the device to wake it."
+    ))
 
 
 def test_the_absent_wait_starts_after_enough_misses():
@@ -605,12 +610,13 @@ def test_the_absent_wait_starts_after_enough_misses():
     assert absent_delay(ABSENT_AFTER_MISSES, ABSENT_BACKOFF_S * 2) == ABSENT_BACKOFF_S * 2
 
 
-def _run_retry(tmp_path, monkeypatch, failures, message):
+def _run_retry(tmp_path, monkeypatch, failures, message, strikes=0):
     """Drive the real reconnect loop: `failures` tries raise `message`, the
     next one links. Returns every wait the loop asked for."""
     import quickpuff.daemon as qd
 
     d = make_daemon(tmp_path)
+    d._strikes = strikes
     waits, tries = [], []
     real_sleep = asyncio.sleep
 
@@ -652,6 +658,116 @@ def test_a_peak_that_is_there_but_slow_keeps_the_normal_backoff(tmp_path, monkey
 
     waits = _run_retry(tmp_path, monkeypatch, ABSENT_AFTER_MISSES + 4, TIMED_OUT)
     assert max(waits) <= RECONNECT_BACKOFF_CEILING_S
+
+
+def test_a_peak_the_other_computer_holds_keeps_handoff_waits(tmp_path, monkeypatch):
+    """A Peak held elsewhere stops advertising, so it reads as not found;
+    handoff's own standoff waits apply, not the absent one."""
+    from quickpuff.daemon import ABSENT_AFTER_MISSES, ABSENT_BACKOFF_S
+
+    waits = _run_retry(tmp_path, monkeypatch, ABSENT_AFTER_MISSES + 3, NOT_FOUND, strikes=1)
+    assert max(waits) < ABSENT_BACKOFF_S
+
+
+class _ParkedLoop:
+    """The reconnect loop under a hand-cranked clock: waits shorter than the
+    absent wait pass at once, the long one stays parked until released."""
+
+    def __init__(self, tmp_path, monkeypatch):
+        import quickpuff.daemon as qd
+
+        self.qd = qd
+        self.d = make_daemon(tmp_path)
+        self.d._auto_reconnect = True
+        self.pending, self.tries = [], []
+        self.peak_here = False
+        self.real_sleep = asyncio.sleep
+
+        async def fake_sleep(seconds):
+            if seconds <= 0.01:
+                return await self.real_sleep(0)
+            fut = asyncio.get_running_loop().create_future()
+            self.pending.append((seconds, fut))
+            await fut
+
+        async def fake_connect(name, mac, **kw):
+            self.tries.append(self.peak_here)
+            if not self.peak_here:
+                raise ConnectionError(NOT_FOUND)
+            self.d.device = FakePeak()
+            return self.d.status
+
+        monkeypatch.setattr(qd.asyncio, "sleep", fake_sleep)
+        self.d._connect = fake_connect
+
+    async def settle(self):
+        for _ in range(50):
+            await self.real_sleep(0)
+
+    async def release_short(self):
+        for _ in range(100):
+            await self.settle()
+            short = [f for s, f in self.pending if not f.done() and s < self.qd.ABSENT_BACKOFF_S]
+            if not short:
+                return
+            for f in short:
+                f.set_result(None)
+
+    def waiting(self):
+        return [s for s, f in self.pending if not f.done()]
+
+    async def park(self):
+        self.d._schedule_reconnect()
+        await self.release_short()
+        assert self.waiting() == [self.qd.ABSENT_BACKOFF_S]
+
+    def stop(self):
+        self.d._want_connected = False
+        task = self.d._reconnect_task
+        if task and not task.done():
+            task.cancel()
+
+
+def test_connect_during_the_long_wait_then_a_drop_retries_at_once(tmp_path, monkeypatch):
+    """Review find: Connect linked the Peak while the loop sat in its 10 min
+    wait; a drop a minute later then found that stale loop and did nothing."""
+    loop = _ParkedLoop(tmp_path, monkeypatch)
+
+    async def scenario():
+        await loop.park()
+        loop.peak_here = True
+        await loop.d.handle("connect", {})
+        n = len(loop.tries)
+        loop.d.device.is_connected = False      # the link drops
+        loop.d._schedule_reconnect()            # what the drop handler does
+        await loop.release_short()
+        assert loop.tries[n:] == [True], "a fresh try right away"
+        assert loop.waiting() == [], "no stale 10 min wait left behind"
+        loop.stop()
+
+    asyncio.run(scenario())
+
+
+def test_a_long_wait_ending_leaves_a_resting_peak_alone(tmp_path, monkeypatch):
+    """Review find: battery saver rested the Peak after Connect; when the
+    stale wait ended, the loop reached for it and pulled it out of rest."""
+    loop = _ParkedLoop(tmp_path, monkeypatch)
+
+    async def scenario():
+        await loop.park()
+        loop.peak_here = True
+        await loop.d.handle("connect", {})
+        loop.d.device = None                    # battery saver let it go
+        loop.d._resting = True
+        n = len(loop.tries)
+        for _, f in loop.pending:
+            if not f.done():
+                f.set_result(None)
+        await loop.settle()
+        assert loop.tries[n:] == []
+        loop.stop()
+
+    asyncio.run(scenario())
 
 
 # --- the poll must not outlive its link --------------------------------------

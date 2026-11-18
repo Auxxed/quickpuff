@@ -10,6 +10,7 @@ import logging
 import math
 import os
 import random
+import re
 import signal
 import socket
 import stat
@@ -398,8 +399,10 @@ def peak_not_found(exc: BaseException) -> bool:
     Only that case counts toward the long wait: a timeout or a refused link
     means the Peak is right there and worth the normal backoff.
     """
+    # Only the device itself: Bleak's "Characteristic ... was not found!" means
+    # the Peak answered and its services didn't resolve.
     text = f"{exc.__class__.__name__}: {exc}"
-    return "DeviceNotFound" in text or "was not found" in text
+    return "BleakDeviceNotFoundError" in text or bool(re.search(r"Device with address \S+ was not found", text))
 
 
 def absent_delay(misses: int, delay: float) -> float:
@@ -567,6 +570,8 @@ class QuickPuffDaemon:
         self._fault_cache: dict[str, Any] = {}
         self._poll_task: asyncio.Task | None = None
         self._reconnect_task: asyncio.Task | None = None
+        # The reconnect task while it sits in its wait (not mid-connect).
+        self._reconnect_waiting: asyncio.Task | None = None
         self._auto_reconnect = True
         self._want_connected = False
         self._connect_name: str | None = None
@@ -853,8 +858,14 @@ class QuickPuffDaemon:
         loop.call_soon_threadsafe(_after_drop)
 
     def _schedule_reconnect(self) -> None:
-        if self._reconnect_task and not self._reconnect_task.done():
-            return
+        task = self._reconnect_task
+        if task and not task.done():
+            if self._reconnect_waiting is not task:
+                return  # mid-connect: let that try finish
+            # Still waiting from before a link that has since come and gone
+            # (Connect pressed while it waited): its long wait and miss count
+            # are stale, so start over.
+            task.cancel()
 
         async def _retry():
             base = 2.0
@@ -866,8 +877,12 @@ class QuickPuffDaemon:
                     return
                 # Reaching here means holding is allowed, so a locked seat is
                 # someone driving this machine over ssh: press on as normal.
-                delay = absent_delay(misses, reconnect_delay(self._strikes, base))
-                if misses == ABSENT_AFTER_MISSES:
+                delay = reconnect_delay(self._strikes, base)
+                # A Peak another computer holds stops advertising too, so it
+                # reads as "not found": keep handoff's own waits for that.
+                if self._strikes <= 0:
+                    delay = absent_delay(misses, delay)
+                if self._strikes <= 0 and misses == ABSENT_AFTER_MISSES:
                     log.info(
                         "The Peak has not been seen for %d tries; looking every %.0f min "
                         "until it is back (Connect in the panel tries now)",
@@ -884,7 +899,23 @@ class QuickPuffDaemon:
                     )
                     await self._broadcast_event("status", self.status)
                 log.info("Reconnect in %.1fs", delay)
-                await asyncio.sleep(delay)
+                me = asyncio.current_task()
+                self._reconnect_waiting = me
+                try:
+                    await asyncio.sleep(delay)
+                finally:
+                    if self._reconnect_waiting is me:
+                        self._reconnect_waiting = None
+                # A long wait outlives what it was waiting for: Connect may
+                # have linked the Peak, battery saver rested it, or handoff
+                # gave it away. Reaching for it now would undo that.
+                if (
+                    not self._want_connected
+                    or self._resting
+                    or self._yielded
+                    or (self.device and self.device.is_connected)
+                ):
+                    return
                 try:
                     await self._connect(self._connect_name, self._connect_mac)
                     return
