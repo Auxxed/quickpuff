@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Equal-width, mutually exclusive choice row with a highlight pill that
 // slides to the picked option. Options may carry a `glyph` (stacked over
 // the label on the full-size bar, inline on a compact one) and a `badge`.
@@ -34,7 +34,7 @@ Item {
   Rectangle {
     anchors.fill: parent
     radius: Style.cornerRadius
-    color: Style.normalFillFor(panel.foreground, Color.accent)
+    color: Style.normalFillFor(panel.foreground, Commons.Color.accent)
     border.width: 1
     border.color: Util.alpha(panel.foreground, 0.12)
   }
@@ -90,9 +90,9 @@ Item {
     width: Math.max(height * 0.6, seg.pillRight - seg.pillLeft)
     height: parent.height
     radius: Style.cornerRadius
-    color: Util.alpha(Color.accent, 0.2 + 0.12 * seg.land)
+    color: Util.alpha(Commons.Color.accent, 0.2 + 0.12 * seg.land)
     border.width: 1
-    border.color: Color.accent
+    border.color: Commons.Color.accent
 
     // A neon tube along its foot.
     Rectangle {
@@ -102,14 +102,14 @@ Item {
       anchors.margins: Math.max(2, Style.space(3))
       height: Math.max(2, Style.space(2))
       radius: height / 2
-      color: Qt.tint(Color.accent, Util.alpha("#ffffff", 0.35 * seg.land))
+      color: Qt.tint(Commons.Color.accent, Util.alpha("#ffffff", 0.35 * seg.land))
       opacity: 0.75 + 0.25 * seg.land
       Rectangle {
         anchors.centerIn: parent
         width: parent.width + Style.space(4)
         height: parent.height + Style.space(5)
         radius: height / 2
-        color: Util.alpha(Color.accent, 0.22 + 0.2 * seg.land)
+        color: Util.alpha(Commons.Color.accent, 0.22 + 0.2 * seg.land)
         z: -1
       }
     }
@@ -124,7 +124,7 @@ Item {
       required property int index
       readonly property bool selected: index === seg.selectedIndex
       readonly property bool hot: cellMouse.containsMouse
-      readonly property color ink: selected ? Color.accent : (hot ? panel.foreground : panel.dim)
+      readonly property color ink: selected ? Commons.Color.accent : (hot ? panel.foreground : panel.dim)
 
       x: index * (seg.cellWidth + seg.gap)
       width: seg.cellWidth

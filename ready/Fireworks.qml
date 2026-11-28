@@ -4,6 +4,7 @@ import QtQuick.Effects
 import QtQuick.Particles
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import "../components"
 
 // ============================================================ Fireworks
@@ -21,7 +22,7 @@ Item {
   readonly property real dur: 6.2
   readonly property real now: t * dur
   readonly property real s: fw.host.u * fw.host.stage
-  readonly property var hues: [fw.host.tint, "#ffd76a", "#ffffff", Qt.lighter(fw.host.tint, 1.5), Color.accent, "#ff6ad5", "#7fe3ff"]
+  readonly property var hues: [fw.host.tint, "#ffd76a", "#ffffff", Qt.lighter(fw.host.tint, 1.5), Commons.Color.accent, "#ff6ad5", "#7fe3ff"]
   // The show, in launch order: where each shell bursts (fractions of the
   // screen), when it leaves the ground (s), how far its sparks fly (a
   // fraction of the screen height), its colour (into `hues`), and whether

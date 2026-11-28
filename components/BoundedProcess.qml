@@ -27,10 +27,11 @@ Process {
   property bool _launched: false
   property bool _started: false
   property bool _stopped: false
+  property bool _destroying: false
 
   // Starts argv unless a run is still going; false when it didn't start.
   function launch(argv) {
-    if (running || _launched) return false
+    if (_destroying || running || _launched) return false
     command = argv
     _out = ""
     _err = ""
@@ -46,13 +47,13 @@ Process {
     _stopped = true
     _out = ""
     signal(15)
-    killTimer.restart()
+    if (!_destroying) killTimer.restart()
   }
 
   stdout: SplitParser {
     splitMarker: ""
     onRead: function(chunk) {
-      if (proc._stopped) return
+      if (!proc || proc._destroying || proc._stopped) return
       if (proc._out.length + chunk.length > proc.maxBytes) {
         proc.stop()
         return
@@ -64,12 +65,14 @@ Process {
   stderr: SplitParser {
     splitMarker: ""
     onRead: function(chunk) {
+      if (!proc || proc._destroying) return
       var tail = proc._err + chunk
       proc._err = tail.length > proc.maxErrBytes ? tail.slice(tail.length - proc.maxErrBytes) : tail
     }
   }
 
   onStarted: {
+    if (_destroying) return
     _started = true
     deadline.restart()
   }
@@ -77,6 +80,7 @@ Process {
   onExited: function(exitCode, exitStatus) {
     deadline.stop()
     killTimer.stop()
+    if (_destroying) return
     var failed = _stopped || exitStatus !== 0
     var out = failed ? "" : _out
     var err = _err
@@ -88,21 +92,26 @@ Process {
 
   // A program that isn't there never starts, and then no exited comes.
   onRunningChanged: {
-    if (running || !_launched || _started) return
+    if (_destroying || running || !_launched || _started) return
     _launched = false
     done(false, 127, "", "")
   }
 
   property Timer deadline: Timer {
     interval: proc.timeoutMs
-    onTriggered: proc.stop()
+    onTriggered: if (proc && !proc._destroying) proc.stop()
   }
 
   // Kept running after TERM, so a process that ignores it still goes.
   property Timer killTimer: Timer {
     interval: 2000
-    onTriggered: if (proc.running) proc.signal(9)
+    onTriggered: if (proc && !proc._destroying && proc.running) proc.signal(9)
   }
 
-  Component.onDestruction: if (running) signal(9)
+  Component.onDestruction: {
+    _destroying = true
+    deadline.stop()
+    killTimer.stop()
+    if (running) signal(9)
+  }
 }

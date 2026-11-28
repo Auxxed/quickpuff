@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "plain.js" as Plain
 
 // Titled block: every group of controls gets the same small-caps header
@@ -58,7 +59,7 @@ Column {
     // The glyph glows, brighter for a moment as the section arrives.
     Glow {
       visible: sectionGlyph.visible
-      hue: Util.alpha(Color.accent, 0.4)
+      hue: Util.alpha(Commons.Color.accent, 0.4)
       x: sectionGlyph.x + sectionGlyph.width / 2 - 50
       y: sectionGlyph.y + sectionGlyph.height / 2 - 50
       scale: sectionGlyph.height * 2.4 / 100
@@ -73,7 +74,7 @@ Column {
       anchors.verticalCenter: sectionHeader.verticalCenter
       textFormat: Text.PlainText
       text: section.glyph
-      color: Color.accent
+      color: Commons.Color.accent
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
     }
@@ -106,8 +107,8 @@ Column {
         height: parent.height
         gradient: Gradient {
           orientation: Gradient.Horizontal
-          GradientStop { position: 0.0; color: Util.alpha(Color.accent, 0.42) }
-          GradientStop { position: 1.0; color: Util.alpha(Color.accent, 0.04) }
+          GradientStop { position: 0.0; color: Util.alpha(Commons.Color.accent, 0.42) }
+          GradientStop { position: 1.0; color: Util.alpha(Commons.Color.accent, 0.04) }
         }
       }
       // The spark at the trace's head while it draws.
@@ -118,7 +119,7 @@ Column {
         width: Style.space(5)
         height: width
         radius: width / 2
-        color: Qt.tint(Color.accent, Util.alpha("#ffffff", 0.5))
+        color: Qt.tint(Commons.Color.accent, Util.alpha("#ffffff", 0.5))
         opacity: 1 - section.trace
       }
     }

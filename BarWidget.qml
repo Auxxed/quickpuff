@@ -4,6 +4,7 @@ import Quickshell.Hyprland
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "components"
 import "components/plain.js" as Plain
 
@@ -11,6 +12,7 @@ BarWidget {
   id: root
   moduleName: "auxxed.quickpuff"
 
+  property bool destroying: false
   property string outputText: ""
   property string outputTooltip: ""
   property bool outputActive: false
@@ -20,6 +22,7 @@ BarWidget {
   property bool refreshPending: false
 
   function refresh() {
+    if (destroying) return
     if (proc.running) {
       refreshPending = true
       return
@@ -85,6 +88,14 @@ BarWidget {
   }
 
   Component.onCompleted: refresh()
+  Component.onDestruction: {
+    destroying = true
+    ipcTimer.stop()
+    pollTimer.stop()
+    clockTimer.stop()
+    reconnectTimer.stop()
+    flashTimer.stop()
+  }
   onBarChanged: injectPanel()
   onSettingsChanged: injectPanel()
 
@@ -95,7 +106,7 @@ BarWidget {
     visible: false
     onLoaded: {
       root.injectPanel()
-      Qt.callLater(root.injectPanel)
+      Qt.callLater(function() { if (root && !root.destroying) root.injectPanel() })
       var panel = panelLoader.item
       if (root.pendingOpen) {
         root.pendingOpen = false
@@ -121,9 +132,11 @@ BarWidget {
   }
 
   Timer {
+    id: ipcTimer
     interval: 1500
-    running: true
+    running: !root.destroying
     onTriggered: {
+      if (!root || root.destroying) return
       var items = root.bar && typeof root.bar.moduleWidgets === "function" ? root.bar.moduleWidgets(root.moduleName) : null
       root.ipcOwner = !items || !items.length || items[0] === root
     }
@@ -246,12 +259,13 @@ BarWidget {
   // current. Without the feed it polls faster while preheating, so the
   // ready animation lands close to the moment the Peak gets there.
   Timer {
+    id: pollTimer
     interval: live.connected
       ? (root.liveState === 9 ? 2000 : root.heatingNow ? 5000 : 30000)
       : (root.outputClass === "preheat" ? 1000 : 5000)
-    running: true
+    running: !root.destroying
     repeat: true
-    onTriggered: root.refresh()
+    onTriggered: if (root && !root.destroying) root.refresh()
   }
 
   // While it heats, the label comes from the feed (pushed several times a
@@ -264,10 +278,11 @@ BarWidget {
   property real liveEndsAt: NaN
   property real nowMs: Date.now()
   Timer {
+    id: clockTimer
     interval: 250
     repeat: true
-    running: root.liveState === 7 || root.liveState === 8
-    onTriggered: root.nowMs = Date.now()
+    running: !root.destroying && (root.liveState === 7 || root.liveState === 8)
+    onTriggered: if (root && !root.destroying) root.nowMs = Date.now()
   }
   readonly property string liveLabel: {
     if (!live.connected || (liveState !== 7 && liveState !== 8) || !isFinite(liveHeldF)) return ""
@@ -329,7 +344,7 @@ BarWidget {
   // flashes and the label hops, then it burns low through the session.
   property real liveTemp: NaN
   property real liveTarget: NaN
-  property color liveTint: root.bar ? root.bar.urgent : Color.urgent
+  property color liveTint: root.bar ? root.bar.urgent : Commons.Color.urgent
   // The chamber's reading and the active profile's target and colour, off
   // the feed. Lists arrive as sequences: indexed, never Array.isArray'd.
   function takeHeat(d) {
@@ -350,7 +365,7 @@ BarWidget {
   readonly property real charge: charging && isFinite(liveTemp) && isFinite(liveTarget) && liveTarget > 90
     ? Math.max(0, Math.min(1, (liveTemp - 80) / (liveTarget - 80))) : (burning ? 1 : 0)
   property real shownCharge: charge
-  Behavior on shownCharge { NumberAnimation { duration: 700; easing.type: Easing.OutCubic } }
+  Behavior on shownCharge { NumberAnimation { duration: Style.duration(700); easing.type: Easing.OutCubic } }
   property real flare: 0
   property real lastFlash: 0
   // Ready, seen by the poll or the feed (whichever's first; never twice).
@@ -364,14 +379,15 @@ BarWidget {
     readyHop.restart()
     flareAnim.restart()
   }
-  NumberAnimation { id: flareAnim; target: root; property: "flare"; from: 1; to: 0; duration: 1400; easing.type: Easing.OutCubic }
+  NumberAnimation { id: flareAnim; target: root; property: "flare"; from: 1; to: 0; duration: Style.duration(1400); easing.type: Easing.OutCubic }
 
   // The daemon restarts now and then; pick the socket back up when it does.
   Timer {
+    id: reconnectTimer
     interval: 5000
-    running: !live.connected && live.socketPath !== ""
+    running: !root.destroying && !live.connected && live.socketPath !== ""
     repeat: true
-    onTriggered: live.connected = true
+    onTriggered: if (root && !root.destroying) live.connected = true
   }
 
   WidgetButton {
@@ -489,17 +505,18 @@ BarWidget {
     maxBytes: 1024
     timeoutMs: 10000
     onDone: function(ok, code, out) {
+      if (!root || root.destroying) return
       var name = ok ? Plain.plain(out, 40).trim() : ""
       if (name !== "") root.flash("\uf1de " + name)
       else if (!ok) root.flash("\uf05e Can't switch now")
-      Qt.callLater(root.refresh)
+      Qt.callLater(function() { if (root && !root.destroying) root.refresh() })
     }
   }
 
   Timer {
     id: flashTimer
     interval: 1800
-    onTriggered: root.flashText = ""
+    onTriggered: if (root && !root.destroying) root.flashText = ""
   }
 
   // ------------------------------------------------------ ready animation
@@ -527,7 +544,7 @@ BarWidget {
     blockAllReads: true
     watchChanges: true
     printErrors: false
-    onFileChanged: root.refresh()
+    onFileChanged: if (root && !root.destroying) root.refresh()
   }
 
   // The monitor overlays play on: the one named in overlay_screen when it's
@@ -656,16 +673,16 @@ BarWidget {
     width: Math.max(Style.space(16), button.labelWidth)
     height: Math.max(2, Style.space(2))
     opacity: root.charging || root.burning ? 1 : 0
-    Behavior on opacity { NumberAnimation { duration: 450; easing.type: Easing.OutCubic } }
+    Behavior on opacity { NumberAnimation { duration: Style.duration(450); easing.type: Easing.OutCubic } }
 
     property real breath: 1
     SequentialAnimation on breath {
-      running: root.burning && !root.calm
+      running: root.burning && !root.calm && Style.duration(1600) > 0
       loops: Animation.Infinite
       alwaysRunToEnd: true
       // Slow and shallow: it's in view for the whole session.
-      NumberAnimation { to: 0.8; duration: 1600; easing.type: Easing.InOutSine }
-      NumberAnimation { to: 1; duration: 1600; easing.type: Easing.InOutSine }
+      NumberAnimation { to: 0.8; duration: Style.duration(1600); easing.type: Easing.InOutSine }
+      NumberAnimation { to: 1; duration: Style.duration(1600); easing.type: Easing.InOutSine }
     }
 
     Rectangle {
@@ -712,20 +729,20 @@ BarWidget {
   // Ready: the label hops, so the bar says it too.
   SequentialAnimation {
     id: readyHop
-    NumberAnimation { target: button; property: "scale"; to: 1.08; duration: 120; easing.type: Easing.OutQuad }
-    NumberAnimation { target: button; property: "scale"; to: 1.0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+    NumberAnimation { target: button; property: "scale"; to: 1.08; duration: Style.duration(120); easing.type: Easing.OutQuad }
+    NumberAnimation { target: button; property: "scale"; to: 1.0; duration: Style.duration(420); easing.type: Easing.OutBack; easing.overshoot: 1.2 }
   }
 
   // Breathes while the chamber climbs, so a glance at the bar says "almost".
   // Calm motion keeps it steady; the charge line still shows the climb.
   SequentialAnimation on opacity {
-    running: root.outputClass === "preheat" && !root.calm
+    running: root.outputClass === "preheat" && !root.calm && Style.duration(800) > 0
     loops: Animation.Infinite
     alwaysRunToEnd: true
     onRunningChanged: if (!running) root.opacity = 1
     // Shallow, so the temperature stays easy to read at the dip.
-    NumberAnimation { to: 0.72; duration: 800; easing.type: Easing.InOutSine }
-    NumberAnimation { to: 1.0; duration: 800; easing.type: Easing.InOutSine }
+    NumberAnimation { to: 0.72; duration: Style.duration(800); easing.type: Easing.InOutSine }
+    NumberAnimation { to: 1.0; duration: Style.duration(800); easing.type: Easing.InOutSine }
   }
 
   // Right-click (hold to heat) and mouse 5 (the forward side button, which

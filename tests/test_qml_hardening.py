@@ -134,3 +134,12 @@ def test_no_invisible_characters_in_code():
         if INVISIBLE.search(line)
     ]
     assert found == []
+
+
+def test_no_bare_color_singleton():
+    hits = [
+        f"{p.relative_to(ROOT)}:{p.read_text()[: m.start()].count(chr(10)) + 1}"
+        for p in QML
+        for m in re.finditer(r"(?<![\w.])Color\.[a-z]", p.read_text())
+    ]
+    assert hits == [], "use Commons.Color.* (bare Color is undefined on Qt 6.12+)"

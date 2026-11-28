@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Unlike TileEditor, losing focus saves: a half-written note shouldn't vanish.
 TextField {
   id: noteEditor
@@ -24,7 +24,7 @@ TextField {
   }
 
   foreground: panel.foreground
-  accent: Color.accent
+  accent: Commons.Color.accent
   font.family: panel.fontFamily
   font.pixelSize: Style.font.bodySmall
   horizontalPadding: Style.spacing.xs

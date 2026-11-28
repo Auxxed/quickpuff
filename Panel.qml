@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "components"
 import "pages"
 import "components/plain.js" as Plain
@@ -29,9 +30,9 @@ Panel {
   // Popup text, not barForeground: on a transparent bar that one is picked
   // against the wallpaper and turns dark over a bright one, unreadable on the
   // theme's popup card.
-  readonly property color foreground: Color.popups.text
+  readonly property color foreground: Commons.Color.popups.text
   readonly property color dim: Qt.darker(foreground, 1.4)
-  readonly property color urgent: bar ? bar.urgent : Color.urgent
+  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   // Puffco's own display face (Rajdhani, OFL, bundled in fonts/): big numbers
   // and headings, as the Puffco app sets them. Body text keeps the theme's font.
@@ -438,7 +439,7 @@ Panel {
 
   function profileUsageColor(index) {
     var p = profileByIndex(index)
-    return p && typeof p.color === "string" && p.color.charAt(0) === "#" ? p.color : Color.accent
+    return p && typeof p.color === "string" && p.color.charAt(0) === "#" ? p.color : Commons.Color.accent
   }
   readonly property int chartPeak: {
     var peak = 1
@@ -920,7 +921,7 @@ Panel {
   // colour, the fraction between eases toward the next.
   function cycleColorAt(pos) {
     var c = cycleColors, n = c.length
-    if (!n) return Color.accent
+    if (!n) return Commons.Color.accent
     var p = ((pos % n) + n) % n
     var i = Math.floor(p), k = p - i
     return mixColor(c[i], c[(i + 1) % n], k * k * (3 - 2 * k))
@@ -1509,20 +1510,20 @@ Panel {
 
   // The heat state drives the hero glyph's color, and mirrors the bar widget's
   // own active tint so the two surfaces never disagree at a glance.
-  readonly property color heatColor: heating ? urgent : (cooling ? Color.accent : dim)
+  readonly property color heatColor: heating ? urgent : (cooling ? Commons.Color.accent : dim)
 
   // The hero's status dot: warm while heating, the theme accent while idle
   // and connected, faded while there's nothing to talk to.
   readonly property color stateColor: needsSetup ? urgent
     : heating ? urgent
-    : connected ? Color.accent
+    : connected ? Commons.Color.accent
     : dim
 
   // Tint for the active profile: the colour its lantern glows, else accent.
   readonly property color profileTint: {
-    if (!activeProfile) return Color.accent
+    if (!activeProfile) return Commons.Color.accent
     var hex = profileColor(currentProfile, activeProfile.color)
-    return hex !== "" ? hex : Color.accent
+    return hex !== "" ? hex : Commons.Color.accent
   }
 
   // How far the chamber has climbed toward the active profile's target, for
@@ -2505,7 +2506,7 @@ Panel {
               charging: !root.needsSetup && (root.connecting || root.resting) && !root.calm
               tall: true
               pulse: !root.needsSetup && !root.connecting
-              tint: Color.accent
+              tint: Commons.Color.accent
               emphasized: true
               onActivated: root.needsSetup ? root.finishSetup() : root.connectDevice()
             }
@@ -2554,7 +2555,7 @@ Panel {
                 ListEnter { target: peakRow; shift: peakShift; index: peakRow.index; fresh: Date.now() - root.peaksFoundAt < 1500 }
                 label: String(modelData.name || "Puffco") + "  \u00b7  " + String(modelData.address || "")
                 glyph: "\uf293"
-                tint: Color.accent
+                tint: Commons.Color.accent
                 leading: true
                 onActivated: root.connectDevice(modelData.address)
 
@@ -2585,7 +2586,7 @@ Panel {
                       width: Style.space(3)
                       height: Style.space(4 + index * 3)
                       radius: width / 2
-                      color: on ? Color.accent : Util.alpha(root.foreground, 0.18)
+                      color: on ? Commons.Color.accent : Util.alpha(root.foreground, 0.18)
                       Behavior on color { ColorAnimation { duration: 160 } }
                     }
                   }

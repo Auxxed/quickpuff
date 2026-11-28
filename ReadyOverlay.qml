@@ -6,6 +6,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import "components"
 import "ready"
 
@@ -32,7 +33,7 @@ PanelWindow {
   property bool barAtTop: true
   property string fontFamily: Style.font.family
   // The active profile's LED colour, fetched as the show starts.
-  property color tint: Color.accent
+  property color tint: Commons.Color.accent
   // Sound cues, and how loud they play (0..1).
   property bool soundsOn: true
   property real soundVolume: 0.7

@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // One fault: category glyph, what happened, and when.
 BorderSurface {
   id: faultCard
@@ -14,8 +14,8 @@ BorderSurface {
   property var fault: ({})
 
   radius: Style.cornerRadius
-  color: Style.normalFillFor(Color.urgent, Color.urgent)
-  borderSpec: Border.controlSpec("normal", Color.urgent, Color.urgent)
+  color: Style.normalFillFor(Commons.Color.urgent, Commons.Color.urgent)
+  borderSpec: Border.controlSpec("normal", Commons.Color.urgent, Commons.Color.urgent)
   implicitHeight: cardRow.implicitHeight + Style.spacing.controlPaddingY * 2
 
   Item {
@@ -35,7 +35,7 @@ BorderSurface {
       horizontalAlignment: Text.AlignHCenter
       textFormat: Text.PlainText
       text: panel.faultGlyph(Number(faultCard.fault.code))
-      color: Color.urgent
+      color: Commons.Color.urgent
       font.family: panel.fontFamily
       font.pixelSize: Style.font.iconSmall
     }

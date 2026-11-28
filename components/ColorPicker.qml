@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // The custom colour picker: a hue/saturation wheel, a brightness slider,
 // a live preview and a hex field. Releasing the wheel or the slider sends
 // the colour to the Peak; so does Enter in the hex field.
@@ -264,7 +264,7 @@ BorderSurface {
         id: hexField
         width: parent.width
         foreground: panel.foreground
-        accent: Color.accent
+        accent: Commons.Color.accent
         font.family: panel.fontFamily
         font.pixelSize: Style.font.bodySmall
         horizontalPadding: Style.spacing.xs

@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Mini battery: a body that fills to the charge, a nub, and the label.
 Row {
   id: pill
@@ -12,7 +12,7 @@ Row {
   property var panel
 
   readonly property real level: Math.max(0, Math.min(1, Number(panel.statusData.battery) / 100 || 0))
-  readonly property color fill: panel.pluggedIn ? Color.accent : panel.batteryColor(level)
+  readonly property color fill: panel.pluggedIn ? Commons.Color.accent : panel.batteryColor(level)
 
   spacing: Style.space(5)
 

@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Celebration pop. `fire()` sends a soft shockwave out from the centre and
 // throws a spray of confetti (dots, Puffco logo chips, streaks and a few
 // twinkling sparks) that flies out, slows in the air and falls away.
@@ -17,7 +17,7 @@ Item {
   property real t: 0
   readonly property real dur: 1.15
   readonly property real now: t * dur
-  readonly property var colors: [tint, Qt.lighter(tint, 1.45), "#ffffff", "#ffd76a", Color.accent, Qt.lighter(tint, 1.15)]
+  readonly property var colors: [tint, Qt.lighter(tint, 1.45), "#ffffff", "#ffd76a", Commons.Color.accent, Qt.lighter(tint, 1.15)]
   // Different every time: which way the spray leans and how hard.
   property real lean: 0
   property real seed: 0

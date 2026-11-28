@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 BorderSurface {
   id: cell
 
@@ -46,10 +46,10 @@ BorderSurface {
   }
 
   radius: Style.cornerRadius
-  color: highlight ? Util.alpha(tint, 0.06) : Style.normalFillFor(panel.foreground, Color.accent)
+  color: highlight ? Util.alpha(tint, 0.06) : Style.normalFillFor(panel.foreground, Commons.Color.accent)
   borderSpec: highlight
     ? Border.flat(Util.alpha(tint, 0.7), Math.max(1, Style.normalBorderWidth))
-    : Border.controlSpec("normal", panel.foreground, Color.accent)
+    : Border.controlSpec("normal", panel.foreground, Commons.Color.accent)
   implicitHeight: cellCol.implicitHeight + Style.spacing.controlPaddingY * 2 + (stripe !== "" ? Style.space(3) : 0)
 
   // Highlighted cells get the profile cards' wash: tint at the head,

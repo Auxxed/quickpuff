@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Inline field for a profile tile. Commits on Enter, abandons on Escape or
 // on losing focus — the identity guard means a blur fired while this field
 // is torn down can't cancel whichever edit replaced it.
@@ -25,7 +25,7 @@ TextField {
   signal committed(string value)
 
   foreground: panel.foreground
-  accent: Color.accent
+  accent: Commons.Color.accent
   font.family: panel.fontFamily
   font.pixelSize: Style.font.bodySmall
   horizontalPadding: Style.spacing.xs

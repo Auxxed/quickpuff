@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 Item {
   id: switchRow
 
@@ -58,7 +58,7 @@ Item {
       y: -height / 2
       color: "transparent"
       border.width: Math.max(1, Style.space(1.5))
-      border.color: Util.alpha(Color.accent, 0.8 * (1 - switchRow.sparkT))
+      border.color: Util.alpha(Commons.Color.accent, 0.8 * (1 - switchRow.sparkT))
     }
     Repeater {
       model: 8
@@ -71,7 +71,7 @@ Item {
         radius: width / 2
         x: Math.cos(ang) * reach - width / 2
         y: Math.sin(ang) * reach - height / 2
-        color: index % 3 === 0 ? "#ffffff" : Qt.lighter(Color.accent, 1.3)
+        color: index % 3 === 0 ? "#ffffff" : Qt.lighter(Commons.Color.accent, 1.3)
         opacity: 1 - switchRow.sparkT
       }
     }

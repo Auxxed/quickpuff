@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // One dab in History: what it was, when, and its note (tap to edit).
 BorderSurface {
   id: sessionCard
@@ -17,8 +17,8 @@ BorderSurface {
   readonly property string note: panel.noteFor(session)
 
   radius: Style.cornerRadius
-  color: Style.normalFillFor(panel.foreground, Color.accent)
-  borderSpec: Border.controlSpec(sessionMouse.containsMouse || editingNote ? "hover-cursor" : "normal", panel.foreground, Color.accent)
+  color: Style.normalFillFor(panel.foreground, Commons.Color.accent)
+  borderSpec: Border.controlSpec(sessionMouse.containsMouse || editingNote ? "hover-cursor" : "normal", panel.foreground, Commons.Color.accent)
   implicitHeight: sessionCol.implicitHeight + Style.spacing.controlPaddingY * 2
 
   // The profile's colour down the leading edge, like the heat tiles.

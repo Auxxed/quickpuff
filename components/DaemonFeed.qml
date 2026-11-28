@@ -12,6 +12,7 @@ Socket {
   property int maxLine: 262144
   property string _buf: ""
   property bool _dropping: false
+  property bool _destroying: false
 
   signal status(var data)
   signal wrapped(var data)
@@ -36,13 +37,19 @@ Socket {
   function drop() {
     _buf = ""
     _dropping = true
-    Qt.callLater(function() { feed.connected = false })
+    Qt.callLater(function() { if (feed && !feed._destroying) feed.connected = false })
+  }
+
+  Component.onDestruction: {
+    _destroying = true
+    _dropping = true
+    connected = false
   }
 
   parser: SplitParser {
     splitMarker: ""
     onRead: function(chunk) {
-      if (feed._dropping) return
+      if (!feed || feed._destroying || feed._dropping) return
       var buf = feed._buf + chunk
       for (var nl = buf.indexOf("\n"); nl >= 0; nl = buf.indexOf("\n")) {
         var line = buf.slice(0, nl)

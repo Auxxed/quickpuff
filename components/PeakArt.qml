@@ -3,7 +3,7 @@ import QtQuick.Shapes
 import Quickshell
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // A Peak Pro in side profile, traced from Puffco's own product renders: the
 // glass horn leaning up from the angled hood, the chamber on the hood's flat
 // shelf, and the dark pedestal flaring out to the foot. The hood and
@@ -26,7 +26,7 @@ Item {
   property string model: "peak"
   readonly property bool proxy: model === "proxy"
   property string colorway: ""
-  property color tint: Color.accent
+  property color tint: Commons.Color.accent
   // 0 dark, 1 full glow; the host animates it (breathing while preheating).
   property real glow: 0.6
   // Vapour rising in the glass while the chamber is hot.
@@ -200,7 +200,7 @@ Item {
       radius: r
       color: "transparent"
       border.width: Math.max(1.5, art.u * 2.4 * (1 - 0.5 * k))
-      border.color: Util.alpha(Qt.lighter(Color.accent, 1.2), 0.85 * Math.pow(1 - k, 1.3))
+      border.color: Util.alpha(Qt.lighter(Commons.Color.accent, 1.2), 0.85 * Math.pow(1 - k, 1.3))
       SequentialAnimation on k {
         running: art.searching && art.live
         loops: Animation.Infinite
@@ -535,9 +535,9 @@ Item {
       radius: 1.6
       gradient: Gradient {
         orientation: Gradient.Horizontal
-        GradientStop { position: 0.0; color: Util.alpha(Color.accent, 0) }
-        GradientStop { position: 0.5; color: Qt.tint(Color.accent, Util.alpha("#ffffff", 0.5)) }
-        GradientStop { position: 1.0; color: Util.alpha(Color.accent, 0) }
+        GradientStop { position: 0.0; color: Util.alpha(Commons.Color.accent, 0) }
+        GradientStop { position: 0.5; color: Qt.tint(Commons.Color.accent, Util.alpha("#ffffff", 0.5)) }
+        GradientStop { position: 1.0; color: Util.alpha(Commons.Color.accent, 0) }
       }
       SequentialAnimation on k {
         running: art.searching && art.live

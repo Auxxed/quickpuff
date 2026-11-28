@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // The session's temperature curve: a gradient area under the climb, the
 // target as a dashed line, Ready and Cooling marked, and a live dot on the
 // newest reading while the Peak heats.
@@ -91,7 +91,7 @@ Section {
     Rectangle {
       anchors.fill: parent
       radius: Style.cornerRadius
-      color: Style.normalFillFor(panel.foreground, Color.accent)
+      color: Style.normalFillFor(panel.foreground, Commons.Color.accent)
       border.width: 1
       border.color: Util.alpha(panel.foreground, 0.1)
     }
@@ -145,7 +145,7 @@ Section {
         // Area under the curve, hot at the top fading to nothing.
         var fill = ctx.createLinearGradient(0, plot.padTop, 0, bottom)
         fill.addColorStop(0, Util.alpha(panel.urgent, 0.45))
-        fill.addColorStop(1, Util.alpha(Color.accent, 0.02))
+        fill.addColorStop(1, Util.alpha(Commons.Color.accent, 0.02))
         ctx.fillStyle = fill
         ctx.beginPath()
         trace(true)
@@ -154,7 +154,7 @@ Section {
         // The curve itself, cool accent climbing into the urgent heat
         // colour, over a soft glow of itself.
         var stroke = ctx.createLinearGradient(0, bottom, 0, plot.padTop)
-        stroke.addColorStop(0, Color.accent)
+        stroke.addColorStop(0, Commons.Color.accent)
         stroke.addColorStop(1, panel.urgent)
         ctx.lineJoin = "round"
         ctx.lineCap = "round"
@@ -193,7 +193,7 @@ Section {
           ctx.lineTo(mx, bottom)
           ctx.stroke()
         }
-        marker(graph.readyAt, Util.alpha(Color.accent, 0.8))
+        marker(graph.readyAt, Util.alpha(Commons.Color.accent, 0.8))
         marker(graph.fadeAt, Util.alpha(panel.foreground, 0.35))
         ctx.restore()
       }
@@ -218,7 +218,7 @@ Section {
       opacity: plot.shownAt(x)
       textFormat: Text.PlainText
       text: "Ready"
-      color: Color.accent
+      color: Commons.Color.accent
       font.family: panel.fontFamily
       font.pixelSize: Style.font.caption
       font.bold: true

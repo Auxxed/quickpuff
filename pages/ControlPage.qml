@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "../components"
 
 Column {
@@ -62,7 +63,7 @@ Column {
       glyph: "\uf0e7"
       tall: true
       zaps: true
-      tint: Qt.tint(Color.accent, Util.alpha(panel.urgent, 0.5))
+      tint: Qt.tint(Commons.Color.accent, Util.alpha(panel.urgent, 0.5))
       onActivated: panel.runArgv(["quickpuff", "heat", "boost"])
     }
 
@@ -98,8 +99,8 @@ Column {
       width: Style.space(84)
       height: width
       progress: panel.timerProgress
-      fillColor: panel.atTemp ? Color.accent : panel.urgent
-      startColor: panel.atTemp ? Qt.lighter(Color.accent, 1.4) : Color.accent
+      fillColor: panel.atTemp ? Commons.Color.accent : panel.urgent
+      startColor: panel.atTemp ? Qt.lighter(Commons.Color.accent, 1.4) : Commons.Color.accent
 
       RollingNumber {
         live: true
@@ -126,7 +127,7 @@ Column {
         width: parent.width
         textFormat: Text.PlainText
         text: panel.atTemp ? "\uf0c2  Session" : "\uf06d  Heating up"
-        color: panel.atTemp ? Color.accent : panel.urgent
+        color: panel.atTemp ? Commons.Color.accent : panel.urgent
         font.family: panel.fontFamily
         font.pixelSize: Style.font.body
         font.bold: true
@@ -211,7 +212,7 @@ Column {
 
           // Each tile wears the colour its lantern glows, so the grid
           // reads like the Peak's own light ring.
-          readonly property color tint: swatch !== "" ? swatch : Color.accent
+          readonly property color tint: swatch !== "" ? swatch : Commons.Color.accent
 
           // Pale swatches (white) wash out fast, so they tint lighter.
           readonly property real tintStrength: tint.hslLightness > 0.8 ? 0.55 : 1
@@ -224,7 +225,7 @@ Column {
             ? Border.flat(tint, Math.max(1, Style.normalBorderWidth))
             : (hot || editingThis
                ? Border.flat(Util.alpha(tint, 0.6), Math.max(1, Style.normalBorderWidth))
-               : Border.controlSpec("normal", panel.foreground, Color.accent))
+               : Border.controlSpec("normal", panel.foreground, Commons.Color.accent))
 
           Behavior on color { ColorAnimation { duration: 160 } }
 
@@ -362,7 +363,7 @@ Column {
                     - (swatchDot.visible ? swatchDot.width + nameRow.spacing : 0)
                     - (tile.hot ? renameButton.width + nameRow.spacing : 0)
                   text: tile.name
-                  color: nameTap.containsMouse ? Color.accent : (tile.active ? tile.tint : panel.foreground)
+                  color: nameTap.containsMouse ? Commons.Color.accent : (tile.active ? tile.tint : panel.foreground)
                   font.family: panel.fontFamily
                   font.pixelSize: Style.font.bodySmall
                   font.bold: tile.active
@@ -446,7 +447,7 @@ Column {
                     var t = panel.formatTemp(tile.tempF, undefined)
                     return t !== "" ? t : "—"
                   }
-                  color: tempTapMouse.containsMouse ? Color.accent
+                  color: tempTapMouse.containsMouse ? Commons.Color.accent
                     : (tile.active ? panel.heatRamp(tile.tempF)
                        : Qt.tint(panel.dim, Util.alpha(panel.heatRamp(tile.tempF), 0.45)))
                   font.family: panel.displayFamily
@@ -530,7 +531,7 @@ Column {
                   duration: 380
                   stagger: 30
                   text: isFinite(tile.timeS) ? Math.round(tile.timeS) + "s" : "—"
-                  color: timeTapMouse.containsMouse ? Color.accent
+                  color: timeTapMouse.containsMouse ? Commons.Color.accent
                     : (tile.active ? panel.foreground : panel.dim)
                   font.family: panel.fontFamily
                   font.pixelSize: Style.font.bodySmall
@@ -721,7 +722,7 @@ Column {
           label: modelData.label
           glyph: modelData.glyph
           // Picked in the accent, like every other choice in the panel.
-          tint: modelData.value === "off" ? panel.foreground : Color.accent
+          tint: modelData.value === "off" ? panel.foreground : Commons.Color.accent
           emphasized: panel.readyAnimation === modelData.value
           onActivated: panel.setReadyAnimation(modelData.value)
         }
@@ -734,7 +735,7 @@ Column {
       width: parent.width
       label: panel.readyAnimation === "off" ? "Pick one to preview" : "Preview it on screen"
       glyph: "\uf04b"
-      tint: Color.accent
+      tint: Commons.Color.accent
       opacity: panel.readyAnimation === "off" ? 0.4 : 1
       onActivated: panel.previewReadyAnimation()
     }

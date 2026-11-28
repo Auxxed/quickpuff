@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Thin rounded progress bar with a gradient fill that eases to its value.
 // It grows out from empty whenever the panel opens on it or its page shows.
 Rectangle {
@@ -13,7 +13,7 @@ Rectangle {
   property var panel
 
   property real value: 0
-  property color fill: Color.accent
+  property color fill: Commons.Color.accent
   // Pulses for attention (a clean that's due).
   property bool throb: false
   // A light running along the fill (taking a charge).

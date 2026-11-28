@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Lights saved off the Peak. Exclusive moods (Puffcon, Plasma, ...) only
 // come from Puffco's servers to a signed-in app, so the way to keep one is
 // to put it on a profile in the app once and save it here.
@@ -40,13 +40,13 @@ Section {
       width: parent ? parent.width : 0
       implicitHeight: Style.space(44)
       radius: Style.cornerRadius
-      color: rowMouse.pressed ? Util.alpha(Color.accent, 0.22)
-        : worn ? Util.alpha(Color.accent, 0.14)
-        : rowMouse.containsMouse ? Style.hoverFillFor(panel.foreground, Color.accent)
-        : Style.normalFillFor(panel.foreground, Color.accent)
+      color: rowMouse.pressed ? Util.alpha(Commons.Color.accent, 0.22)
+        : worn ? Util.alpha(Commons.Color.accent, 0.14)
+        : rowMouse.containsMouse ? Style.hoverFillFor(panel.foreground, Commons.Color.accent)
+        : Style.normalFillFor(panel.foreground, Commons.Color.accent)
       borderSpec: worn
-        ? Border.flat(Color.accent, Math.max(1, Style.normalBorderWidth))
-        : Border.controlSpec(rowMouse.containsMouse ? "hover-cursor" : "normal", panel.foreground, Color.accent)
+        ? Border.flat(Commons.Color.accent, Math.max(1, Style.normalBorderWidth))
+        : Border.controlSpec(rowMouse.containsMouse ? "hover-cursor" : "normal", panel.foreground, Commons.Color.accent)
 
       Behavior on color { ColorAnimation { duration: 140 } }
 
@@ -105,7 +105,7 @@ Section {
           width: parent.width
           textFormat: Text.PlainText
           text: lightRow.modelData.name
-          color: lightRow.worn ? Color.accent : panel.foreground
+          color: lightRow.worn ? Commons.Color.accent : panel.foreground
           font.family: panel.fontFamily
           font.pixelSize: Style.font.bodySmall
           font.bold: true
@@ -174,7 +174,7 @@ Section {
             anchors.fill: parent
             radius: Style.cornerRadius
             color: lightRow.confirming ? Util.alpha(panel.urgent, 0.25)
-              : trashMouse.containsMouse ? Style.hoverFillFor(panel.foreground, Color.accent) : "transparent"
+              : trashMouse.containsMouse ? Style.hoverFillFor(panel.foreground, Commons.Color.accent) : "transparent"
           }
 
           Text {
@@ -212,7 +212,7 @@ Section {
       width: parent.width
       label: panel.wearingSaved ? "Already saved" : "Save this profile's light"
       glyph: panel.wearingSaved ? "\uF00C" : "\uF0C7"
-      tint: Color.accent
+      tint: Commons.Color.accent
       emphasized: !panel.wearingSaved
       onActivated: {
         if (panel.wearingSaved || panel.currentProfile < 0) return

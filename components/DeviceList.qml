@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // The other Peaks and Proxies QuickPuff knows, one row each with that
 // device's own outline and colourway. A tap connects to it; the daemon lets
 // go of the one it holds first, since there is one link at a time.
@@ -32,7 +32,7 @@ Column {
       label: String(modelData.name || modelData.label || "Puffco")
         + (modelData.label && modelData.label !== modelData.name ? "  \u00b7  " + String(modelData.label) : "")
       glyph: "\uf0ec"
-      tint: Color.accent
+      tint: Commons.Color.accent
       leading: true
       onActivated: deviceList.panel.switchDevice(modelData)
 

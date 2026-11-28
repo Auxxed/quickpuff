@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Circular progress track; children (the countdown) sit in the middle. The
 // arc runs from `startColor` to `fillColor`, glows wider toward its head
 // like a comet's tail, and carries a bright head that breathes. It sweeps
@@ -15,7 +15,7 @@ Item {
   property var panel
 
   property real progress: 0
-  property color fillColor: Color.accent
+  property color fillColor: Commons.Color.accent
   property color startColor: fillColor
   property color trackColor: Util.alpha(panel.foreground, 0.12)
   property real thickness: Style.space(6)

@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 Item {
   id: info
 
@@ -84,7 +84,7 @@ Item {
     horizontalAlignment: Text.AlignRight
     textFormat: Text.PlainText
     text: info.decoding ? info.scrambled : info.value
-    color: info.decoding ? Qt.tint(panel.foreground, Util.alpha(Color.accent, 0.55)) : panel.foreground
+    color: info.decoding ? Qt.tint(panel.foreground, Util.alpha(Commons.Color.accent, 0.55)) : panel.foreground
     Behavior on color { ColorAnimation { duration: 240 } }
     // Values in the display face, a touch larger than the label.
     font.family: panel.displayFamily

@@ -17,7 +17,7 @@ QtObject {
   readonly property string boot: "import sys; sys.path.insert(0, sys.argv.pop(1)); from quickpuff.cli import main; main()"
 
   function argv(args) {
-    return [python, "-I", "-c", boot, src, "--no-start"].concat(args.map(String))
+    return [python, "-I", "-B", "-c", boot, src, "--no-start"].concat(args.map(String))
   }
 
   // Fire-and-forget, for the controls: nothing is read back, and a call that

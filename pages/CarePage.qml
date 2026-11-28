@@ -3,6 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "../components"
 
 Column {
@@ -47,7 +48,7 @@ Column {
         anchors.baseline: batteryBig.baseline
         textFormat: Text.PlainText
         text: panel.pluggedIn ? "\uf0e7  " + String(panel.statusData.charge_state || "Plugged in") : "On battery"
-        color: panel.pluggedIn ? Color.accent : panel.dim
+        color: panel.pluggedIn ? Commons.Color.accent : panel.dim
         font.family: panel.fontFamily
         font.pixelSize: Style.font.caption
       }
@@ -60,7 +61,7 @@ Column {
       width: parent.width
       visible: panel.batteryLabel !== ""
       value: Number(panel.statusData.battery) / 100
-      fill: panel.pluggedIn ? Color.accent : panel.batteryColor(Number(panel.statusData.battery) / 100)
+      fill: panel.pluggedIn ? Commons.Color.accent : panel.batteryColor(Number(panel.statusData.battery) / 100)
       marker: panel.preserveSupported && panel.preserveOn ? 0.8 : -1
       sheen: panel.pluggedIn && Number(panel.statusData.battery) < 100
     }

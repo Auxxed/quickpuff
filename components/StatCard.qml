@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Compact metric tile: title, big value, caption, optional extra
 // (weekday dots, hour histogram).
 BorderSurface {
@@ -25,10 +25,10 @@ BorderSurface {
   default property alias extra: extraSlot.data
 
   radius: Style.cornerRadius
-  color: highlight ? Util.alpha(tint, 0.06) : Style.normalFillFor(panel.foreground, Color.accent)
+  color: highlight ? Util.alpha(tint, 0.06) : Style.normalFillFor(panel.foreground, Commons.Color.accent)
   borderSpec: highlight
     ? Border.flat(Util.alpha(tint, 0.6), Math.max(1, Style.normalBorderWidth))
-    : Border.controlSpec("normal", panel.foreground, Color.accent)
+    : Border.controlSpec("normal", panel.foreground, Commons.Color.accent)
   implicitHeight: metricCol.implicitHeight + Style.spacing.controlPaddingY * 2
 
   // The value rolls in whenever the panel opens on it or its page shows.

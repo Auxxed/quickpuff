@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "../components"
 
 Column {
@@ -277,7 +278,7 @@ Column {
           width: parent.width * 0.56
           height: width
           radius: width / 2
-          color: panel.customLight ? panel.activeLightHex : Color.background
+          color: panel.customLight ? panel.activeLightHex : Commons.Color.background
           border.width: 1
           border.color: Util.alpha(panel.foreground, 0.35)
 

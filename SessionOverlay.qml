@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import "components"
 
 // Showtime: a heat cycle, played out over the desktop. Opened by the bar
@@ -119,7 +120,7 @@ PanelWindow {
   }
   readonly property color tint: {
     var c = profile && /^#[0-9a-fA-F]{6}$/.test(String(profile.color || "")) ? String(profile.color) : ""
-    return c !== "" ? c : Color.accent
+    return c !== "" ? c : Commons.Color.accent
   }
   readonly property string profileName: profile && profile.name ? String(profile.name).toUpperCase() : "HEAT"
   readonly property real targetF: profile ? Number(profile.temp_f) : NaN

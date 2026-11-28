@@ -3,7 +3,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
-
+import qs.Commons as Commons
 // Colour cycle for the active profile: on/off, a live preview of the
 // animation, the style, palettes, your own colours and the speed.
 Section {
@@ -47,7 +47,7 @@ Section {
 
     function ledColor(i, phase) {
       var c = panel.cycleColors, n = c.length, L = leds
-      if (!n) return Color.accent
+      if (!n) return Commons.Color.accent
       var whole = Math.floor(phase), frac = phase - whole
       switch (panel.cycleStyle) {
       // The palette laid round the ring, turning.
@@ -143,11 +143,11 @@ Section {
         width: styleGrid.cell
         height: Style.space(40)
         radius: Style.cornerRadius
-        color: picked ? Util.alpha(Color.accent, 0.2)
-          : styleMouse.containsMouse ? Style.hoverFillFor(panel.foreground, Color.accent)
-          : Style.normalFillFor(panel.foreground, Color.accent)
+        color: picked ? Util.alpha(Commons.Color.accent, 0.2)
+          : styleMouse.containsMouse ? Style.hoverFillFor(panel.foreground, Commons.Color.accent)
+          : Style.normalFillFor(panel.foreground, Commons.Color.accent)
         border.width: 1
-        border.color: picked ? Color.accent : Util.alpha(panel.foreground, 0.12)
+        border.color: picked ? Commons.Color.accent : Util.alpha(panel.foreground, 0.12)
         scale: styleMouse.pressed ? 0.93 : 1
 
         Behavior on color { ColorAnimation { duration: 140 } }
@@ -161,7 +161,7 @@ Section {
             anchors.horizontalCenter: parent.horizontalCenter
             textFormat: Text.PlainText
             text: styleChip.modelData.glyph
-            color: styleChip.picked ? Color.accent : panel.dim
+            color: styleChip.picked ? Commons.Color.accent : panel.dim
             font.family: panel.fontFamily
             font.pixelSize: Style.font.bodySmall
           }

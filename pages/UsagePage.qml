@@ -4,6 +4,7 @@ import Quickshell
 import Quickshell.Io
 import qs.Ui
 import qs.Commons
+import qs.Commons as Commons
 import "../components"
 
 Column {
@@ -206,7 +207,7 @@ Column {
                 // Today in the profile's colour; earlier days quiet, unless
                 // they went over your daily limit.
                 readonly property bool over: panel.dailyLimit > 0 && parent.count > panel.dailyLimit
-                readonly property color todayTone: over ? panel.urgent : Color.accent
+                readonly property color todayTone: over ? panel.urgent : Commons.Color.accent
                 readonly property color barTop: parent.hovered
                     ? (parent.isToday ? Qt.lighter(todayTone, 1.2) : over ? Util.alpha(panel.urgent, 0.8) : Util.alpha(panel.foreground, 0.5))
                   : parent.isToday ? todayTone
@@ -238,7 +239,7 @@ Column {
               }
               Glow {
                 visible: parent.isToday && parent.count > 0
-                hue: Util.alpha(dayBar.over ? panel.urgent : Color.accent, 0.5)
+                hue: Util.alpha(dayBar.over ? panel.urgent : Commons.Color.accent, 0.5)
                 x: dayBar.width / 2 - 50
                 y: dayBar.y - 50
                 scale: Math.max(dayBar.width * 3, Style.space(20)) / 100
@@ -501,7 +502,7 @@ Column {
             width: parent.width
             height: Style.space(6)
             radius: height / 2
-            color: Style.normalFillFor(panel.foreground, Color.accent)
+            color: Style.normalFillFor(panel.foreground, Commons.Color.accent)
 
             Rectangle {
               id: shareBar
