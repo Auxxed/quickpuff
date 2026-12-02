@@ -73,10 +73,13 @@ class TestGetStats:
         assert stats["this_year"] == 2
 
     def test_windows_are_nested(self):
-        # Whatever today's weekday is, each window must contain the smaller one.
+        # Today sits inside every calendar window, and month sits inside year.
+        # A week that straddles a month or year boundary (e.g. Tue the 1st) can
+        # legitimately hold more than this_month (or this_year in early Jan).
         write_events([(5, 1), (3600 * 30, 1), (86400 * 10, 1), (86400 * 200, 1)])
         stats = history.get_stats()
-        assert stats["today"] <= stats["this_week"] <= stats["this_month"] <= stats["this_year"]
+        assert stats["today"] <= stats["this_week"] <= stats["tracked_total"]
+        assert stats["today"] <= stats["this_month"] <= stats["this_year"] <= stats["tracked_total"]
 
     def test_old_event_is_outside_the_year_but_still_totalled(self):
         write_events([(86400 * 400, 7)])

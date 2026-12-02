@@ -45,7 +45,7 @@ publish() {
   fi
 }
 
-say "QuickPuff — Peak Pro controls ($ROOT)"
+say "QuickPuff — Peak Pro & Proxy controls ($ROOT)"
 
 command -v python3 >/dev/null || die "python3 is required"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || die "Python 3.10 or newer is required"
@@ -111,7 +111,7 @@ say "quickpuff command ($BIN_DIR/quickpuff)"
 publish "$BIN_DIR/quickpuff" 755 <<EOF
 #!/usr/bin/bash
 export PYTHONPATH="$ROOT/src\${PYTHONPATH:+:\$PYTHONPATH}"
-exec "$VENV/bin/python" -m quickpuff "\$@"
+exec "$VENV/bin/python" -B -m quickpuff "\$@"
 EOF
 
 say "Background daemon (systemd user service)"
@@ -173,8 +173,8 @@ fi
 
 echo
 echo "QuickPuff is installed."
-echo "  Wake the Peak Pro, keep it near this computer, and disconnect the phone app"
-echo "  (the Peak accepts one connection at a time). Then click the QuickPuff widget"
+echo "  Wake your Peak Pro or Proxy, keep it near this computer, and disconnect the phone app"
+echo "  (each device accepts one connection at a time). Then click the QuickPuff widget"
 echo "  in the bar and choose Connect, or run: quickpuff connect"
 echo "  If anything doesn't work, run: quickpuff doctor"
 if ! command -v omarchy >/dev/null; then

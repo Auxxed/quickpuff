@@ -2,13 +2,13 @@
 
 [![tests](https://github.com/Auxxed/quickpuff/actions/workflows/tests.yml/badge.svg)](https://github.com/Auxxed/quickpuff/actions/workflows/tests.yml)
 
-Puffco Peak Pro controls for the [Omarchy](https://omarchy.org/) bar: chamber
-temperature and battery at a glance, heat and profile controls, LED colors,
-and usage stats read straight from the device.
+Puffco Peak Pro and Proxy controls for the [Omarchy](https://omarchy.org/) bar:
+chamber temperature and battery at a glance, heat and profile controls, LED
+colors, and usage stats read straight from the device.
 
 QuickPuff is unofficial and not affiliated with Puffco. It speaks the
 reverse-engineered Lorax Bluetooth protocol, so a Puffco firmware update can
-break it. It works with the **Peak Pro only**; Proxy and Pivot are rejected.
+break it. It supports the **Peak Pro** and **Proxy**; the Pivot is rejected.
 
 <p align="center">
   <img src="screenshots/demo.webp" width="376" alt="A heat cycle in the QuickPuff panel: preheating with the live heat curve, ready, the session countdown, and the summary of the last session"><br>
@@ -41,13 +41,21 @@ break it. It works with the **Peak Pro only**; Proxy and Pivot are rejected.
   that format the way the Puffco app does, but it has only been tested on
   newer firmware so far. The Lava and Confetti cycles need firmware AF or
   newer, and React to inhales needs AG.
+- **Puffco Proxy** (experimental — written against the Lorax protocol and
+  covered by unit tests, not yet verified on live hardware). Heat control,
+  profiles, battery, usage, saved lights and the Proxy's five LED moods
+  (fade, spin, disco, split, fill) are wired up, and the panel draws the Proxy
+  and hides Peak-only controls.
 - Firmware from before Puffco's current Bluetooth protocol can't connect.
   Update it once in the Puffco app.
-- More than one Peak nearby (or a friend's): choose it with **Find nearby
-  Peaks** in the panel, or run `quickpuff scan` and then
-  `quickpuff connect --mac AA:BB:...`.
+- More than one Peak or Proxy nearby (or a friend's): QuickPuff connects to one
+  at a time and remembers every device it has met, keeping history, cleaning,
+  saved lights and ramps per device. Switch from the header in the panel or
+  with `quickpuff devices`, `quickpuff switch [name]`, and
+  `quickpuff forget <name>` (or `quickpuff scan` and
+  `quickpuff connect --mac AA:BB:...`).
 - Any Bluetooth adapter BlueZ supports (see [Bluetooth adapter](#bluetooth-adapter)).
-- The Puffco Proxy and Pivot are not supported.
+- The Puffco Pivot is not supported.
 
 ## Install
 
@@ -435,7 +443,10 @@ Omarchy.
 ```bash
 quickpuff scan
 quickpuff connect                  # or: quickpuff connect --mac AA:BB:...
-quickpuff disconnect               # free the Peak for your phone or another PC
+quickpuff disconnect               # free the device for your phone or another PC
+quickpuff devices                  # list known Peaks and Proxies
+quickpuff switch [name]            # switch to another known device (no name: last other)
+quickpuff forget <name>            # forget a known device and its settings
 quickpuff status
 quickpuff heat start|stop|boost
 quickpuff profile 0 --temp-f 510 --time 75 --color '#ff6a1a'

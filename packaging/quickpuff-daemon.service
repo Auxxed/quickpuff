@@ -1,10 +1,10 @@
 [Unit]
-Description=QuickPuff Peak Pro BLE daemon
+Description=QuickPuff Puffco BLE daemon
 After=bluetooth.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/share/quickpuff/venv/bin/python -m quickpuff.daemon
+ExecStart=%h/.local/share/quickpuff/venv/bin/python -B -m quickpuff.daemon
 Environment=PYTHONPATH=%h/.local/share/quickpuff/src
 Restart=on-failure
 RestartSec=2
