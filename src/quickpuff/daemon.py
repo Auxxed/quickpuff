@@ -2163,9 +2163,8 @@ class QuickPuffDaemon:
                 return None, ""
             try:
                 from dbus_fast import BusType
-                from dbus_fast.aio import MessageBus
 
-                self._session_bus = await MessageBus(bus_type=BusType.SESSION).connect()
+                self._session_bus = await bluez.open_bus(BusType.SESSION)
             except Exception as exc:
                 self._bus_retry_at = now + AMBIENT_BUS_RETRY_S
                 log.debug("Music light: no session bus: %s", exc)
@@ -2174,6 +2173,7 @@ class QuickPuffDaemon:
             playing = await asyncio.wait_for(ambient.now_playing(self._session_bus), 5.0)
         except Exception as exc:
             log.debug("Music light: couldn't ask the media players: %s", exc)
+            bluez.close_bus(self._session_bus)
             self._session_bus = None
             return None, ""
         if not playing or not playing["art"]:
@@ -3306,10 +3306,7 @@ class QuickPuffDaemon:
             await asyncio.wait(loops, timeout=3)
         self._ambient_task = self._listen_task = self._ramp_task = None
         if self._session_bus is not None:
-            try:
-                self._session_bus.disconnect()
-            except Exception:
-                pass
+            bluez.close_bus(self._session_bus)
             self._session_bus = None
         for task in (self._rest_task, self._wake_task, self._profile_refresh_task):
             if task:

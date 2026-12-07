@@ -19,9 +19,10 @@ from __future__ import annotations
 import logging
 import re
 
-from dbus_fast import BusType, DBusError
-from dbus_fast.aio import MessageBus
+from dbus_fast import DBusError
 from dbus_fast.service import ServiceInterface, method
+
+from . import bluez
 
 log = logging.getLogger("puffcoble.agent")
 
@@ -115,7 +116,7 @@ class JustWorksAgent(ServiceInterface):
 
 class PairingAgent:
     def __init__(self):
-        self._bus: MessageBus | None = None
+        self._bus = None
         self._registered = False
         self._agent = JustWorksAgent()
 
@@ -126,26 +127,30 @@ class PairingAgent:
     async def start(self) -> None:
         if self._registered:
             return
-        self._bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
-        self._bus.export(AGENT_PATH, self._agent)
-        introspect = await self._bus.introspect(BLUEZ, "/org/bluez")
-        obj = self._bus.get_proxy_object(BLUEZ, "/org/bluez", introspect)
-        manager = obj.get_interface(AGENT_MANAGER)
+        self._bus = await bluez.open_bus()
         try:
-            await manager.call_register_agent(AGENT_PATH, "NoInputNoOutput")
-        except Exception as exc:
-            log.debug("RegisterAgent: %s", exc)
+            self._bus.export(AGENT_PATH, self._agent)
+            introspect = await self._bus.introspect(BLUEZ, "/org/bluez")
+            obj = self._bus.get_proxy_object(BLUEZ, "/org/bluez", introspect)
+            manager = obj.get_interface(AGENT_MANAGER)
             try:
-                await manager.call_unregister_agent(AGENT_PATH)
-            except Exception:
-                pass
-            await manager.call_register_agent(AGENT_PATH, "NoInputNoOutput")
-        try:
-            await manager.call_request_default_agent(AGENT_PATH)
-            log.info("Registered default NoInputNoOutput (Just Works) Bluetooth agent")
-        except Exception as exc:
-            log.warning("Could not become default Bluetooth agent: %s", exc)
-        self._registered = True
+                await manager.call_register_agent(AGENT_PATH, "NoInputNoOutput")
+            except Exception as exc:
+                log.debug("RegisterAgent: %s", exc)
+                try:
+                    await manager.call_unregister_agent(AGENT_PATH)
+                except Exception:
+                    pass
+                await manager.call_register_agent(AGENT_PATH, "NoInputNoOutput")
+            try:
+                await manager.call_request_default_agent(AGENT_PATH)
+                log.info("Registered default NoInputNoOutput (Just Works) Bluetooth agent")
+            except Exception as exc:
+                log.warning("Could not become default Bluetooth agent: %s", exc)
+            self._registered = True
+        except BaseException:
+            await self.stop()
+            raise
 
     async def stop(self) -> None:
         if not self._bus:

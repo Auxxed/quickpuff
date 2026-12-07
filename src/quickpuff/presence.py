@@ -24,8 +24,7 @@ import os
 import signal
 from collections.abc import Callable
 
-from dbus_fast import BusType
-from dbus_fast.aio import MessageBus
+from . import bluez
 
 log = logging.getLogger("quickpuff.presence")
 
@@ -80,8 +79,11 @@ class SeatPresence:
         return self.available
 
     async def _start_logind(self) -> bool:
+        # CancelledError is a BaseException: the Exception handler below does
+        # not run it, and the bus would be left connected.
+        ok = False
         try:
-            self._bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+            self._bus = await bluez.open_bus()
             path = await self._session_path()
             introspect = await self._bus.introspect(LOGIND, path)
             obj = self._bus.get_proxy_object(LOGIND, path, introspect)
@@ -89,12 +91,15 @@ class SeatPresence:
             self._props.on_properties_changed(self._changed)
             self._logind_here = await self._read_logind()
             log.info("Seat presence via logind %s", path)
+            ok = True
             return True
         except Exception as exc:
             log.info("logind unavailable (%s)", exc)
-            await self._stop_logind()
             self._logind_here = True
             return False
+        finally:
+            if not ok:
+                await self._stop_logind()
 
     async def _session_path(self) -> str:
         introspect = await self._bus.introspect(LOGIND, MANAGER_PATH)

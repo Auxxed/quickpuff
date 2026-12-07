@@ -21,8 +21,25 @@ DEVICE_IFACE = "org.bluez.Device1"
 _adapter_path: str | None = None
 
 
+async def open_bus(bus_type: BusType = BusType.SYSTEM, *, negotiate_unix_fd: bool = False):
+    """The only place a D-Bus connection is opened. close_bus() the result
+    on every exit, including when the next call raises or is cancelled; a
+    bus left open keeps its StartNotify session for the life of the daemon."""
+    return await MessageBus(bus_type=bus_type, negotiate_unix_fd=negotiate_unix_fd).connect()
+
+
+def close_bus(bus) -> None:
+    """Disconnect a bus once. A second call, or a bus already torn down, is quiet."""
+    if bus is None:
+        return
+    try:
+        bus.disconnect()
+    except Exception:
+        log.debug("bus disconnect failed", exc_info=True)
+
+
 async def _bus():
-    return await MessageBus(bus_type=BusType.SYSTEM).connect()
+    return await open_bus()
 
 
 async def _managed_objects(bus) -> dict:
@@ -249,24 +266,27 @@ async def watch_disconnects(on_disconnect: Callable[[str, str, str], None]) -> M
     """Call on_disconnect(address, reason, message) whenever BlueZ reports why a
     link ended. Returns the bus, which the caller closes. On a BlueZ too old to
     send the signal this simply never fires."""
-    bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
     rule = (
         f"type='signal',interface='{DEVICE_IFACE}',member='Disconnected',"
         "path_namespace='/org/bluez'"
     )
-    reply = await bus.call(
-        Message(
-            destination="org.freedesktop.DBus",
-            path="/org/freedesktop/DBus",
-            interface="org.freedesktop.DBus",
-            member="AddMatch",
-            signature="s",
-            body=[rule],
+    bus = await open_bus()
+    try:
+        reply = await bus.call(
+            Message(
+                destination="org.freedesktop.DBus",
+                path="/org/freedesktop/DBus",
+                interface="org.freedesktop.DBus",
+                member="AddMatch",
+                signature="s",
+                body=[rule],
+            )
         )
-    )
-    if reply and reply.message_type == MessageType.ERROR:
-        bus.disconnect()
-        raise RuntimeError(f"AddMatch refused: {reply.body}")
+        if reply and reply.message_type == MessageType.ERROR:
+            raise RuntimeError(f"AddMatch refused: {reply.body}")
+    except BaseException:
+        close_bus(bus)
+        raise
 
     def handler(msg: Message) -> None:
         if msg.message_type != MessageType.SIGNAL or msg.member != "Disconnected":

@@ -569,29 +569,33 @@ class PuffcoBLE:
         if char is None:
             raise RuntimeError("Lorax command characteristic missing")
         char_path = char.obj[0]
-        from dbus_fast import BusType, Message
-        from dbus_fast.aio import MessageBus
+        from dbus_fast import Message
 
-        bus = await MessageBus(bus_type=BusType.SYSTEM, negotiate_unix_fd=True).connect()
-        reply = await bus.call(
-            Message(
-                destination="org.bluez",
-                path=char_path,
-                interface="org.bluez.GattCharacteristic1",
-                member="AcquireWrite",
-                signature="a{sv}",
-                body=[{}],
+        from . import bluez
+
+        bus = await bluez.open_bus(negotiate_unix_fd=True)
+        try:
+            reply = await bus.call(
+                Message(
+                    destination="org.bluez",
+                    path=char_path,
+                    interface="org.bluez.GattCharacteristic1",
+                    member="AcquireWrite",
+                    signature="a{sv}",
+                    body=[{}],
+                )
             )
-        )
-        if reply.error_name:
-            bus.disconnect()
-            raise RuntimeError(f"AcquireWrite failed: {reply.error_name}")
-        fds = reply.unix_fds or []
-        if not fds:
-            bus.disconnect()
-            raise RuntimeError("AcquireWrite returned no file descriptor")
-        self._write_bus = bus
-        self._write_fd = int(fds[0])
+            if reply.error_name:
+                raise RuntimeError(f"AcquireWrite failed: {reply.error_name}")
+            fds = reply.unix_fds or []
+            if not fds:
+                raise RuntimeError("AcquireWrite returned no file descriptor")
+            fd = int(fds[0])
+            self._write_bus = bus
+            self._write_fd = fd
+            bus = None
+        finally:
+            bluez.close_bus(bus)
         mtu = reply.body[1] if len(reply.body) > 1 else "?"
         if isinstance(mtu, int) and mtu > 3:
             # One write must fit a single ATT packet (MTU minus its 3-byte header).
