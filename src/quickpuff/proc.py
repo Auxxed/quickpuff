@@ -14,16 +14,42 @@ from typing import Any
 DEFAULT_MAX_BYTES = 64 * 1024
 
 
-def _kill_group(proc: subprocess.Popen) -> None:
-    # Its own session, so its process group is its pid, and that pid can't
-    # have been reused: the handle hasn't reaped it yet.
+def kill_group(proc) -> None:
+    """SIGKILL the process and the children it started.
+
+    Callers start helpers with start_new_session, so the pid is the process
+    group and proc.kill() does not reach those children. A wedged
+    omarchy-hyprland-session-locked left hyprctl and jq behind on every poll.
+    """
+    pid = getattr(proc, "pid", None)
+    if pid:
+        try:
+            os.killpg(pid, signal.SIGKILL)
+        except OSError:
+            pass
     try:
-        os.killpg(proc.pid, signal.SIGKILL)
+        proc.kill()
     except OSError:
         pass
+
+
+def _kill_group(proc: subprocess.Popen) -> None:
+    # The handle hasn't reaped it yet, so the pid can't have been reused.
+    kill_group(proc)
     try:
         proc.wait(timeout=2)
     except subprocess.TimeoutExpired:
+        pass
+
+
+async def reap(proc) -> None:
+    """kill_group, then wait. No-op once the process has already exited."""
+    if proc is None or getattr(proc, "returncode", None) is not None:
+        return
+    kill_group(proc)
+    try:
+        await proc.wait()
+    except Exception:
         pass
 
 

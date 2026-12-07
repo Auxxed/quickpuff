@@ -43,6 +43,7 @@ from .moods import MAX_COLORS as MAX_CYCLE_COLORS
 from .moods import normalize_style, surprise_pick
 from . import saved_lights
 from .presence import SeatPresence
+from .proc import reap
 from .product_info import FAMILY_NAMES, family_of
 from .utils import PuffcoUtils, clamp_byte
 from .vapor import snap as snap_vapor
@@ -2224,9 +2225,7 @@ class QuickPuffDaemon:
                         break
                     self._beats.feed(chunk)
             finally:
-                if proc.returncode is None:
-                    proc.kill()
-                    await proc.wait()
+                await reap(proc)
             if self.visualizer:
                 await asyncio.sleep(VISUALIZER_RETRY_S)
         self._beats = beat.BeatTracker()
