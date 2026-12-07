@@ -40,7 +40,7 @@ def test_another_peak_does_not_adopt_someone_elses_history():
 
 
 def test_serial_is_made_safe_for_a_file_name():
-    history.use_device("../79AAN/BTBA 264")
+    history.use_device("../DEMO/SERIAL 1")
     path = history.history_path()
     assert path.parent == history.data_dir() / "devices"
     assert "/" not in path.name

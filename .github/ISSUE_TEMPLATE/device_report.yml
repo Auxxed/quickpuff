@@ -1,0 +1,80 @@
+name: Device report
+description: How QuickPuff behaved on your Peak Pro or Proxy
+title: ""
+labels: []
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Hardware notes are how this project learns what real devices do. Proxy reports are especially useful. The Proxy path is written against the Lorax protocol and the unit tests, and it has not been confirmed on a live Proxy yet.
+
+        Do not include your Bluetooth MAC address, serial number, or a screenshot of real usage history. Rename the device in the report if the name has a number that identifies yours (a name like "Proxy Demo" is fine).
+
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Device
+      description: Which one you tried.
+      options:
+        - Peak Pro
+        - Proxy
+        - Not sure
+    validations:
+      required: true
+
+  - type: input
+    id: colorway
+    attributes:
+      label: Colourway
+      description: Onyx, Pearl, Desert, and so on. Skip if you do not know.
+      placeholder: Onyx
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware
+      description: From the Device tab, or from the Puffco app. Example shape is "AW (bootloader AW)".
+      placeholder: AW (bootloader AW)
+
+  - type: input
+    id: chamber
+    attributes:
+      label: Chamber
+      description: For a Peak Pro. 3D, XL, or whatever the Device tab says.
+      placeholder: XL
+
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: Connect, heat, a profile change, lights, battery, disconnect, whatever you actually did.
+      placeholder: |
+        quickpuff doctor
+        quickpuff scan
+        quickpuff connect
+        quickpuff heat start
+    validations:
+      required: true
+
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened
+      description: What worked, what failed, and any message QuickPuff printed. Scratch out addresses and serials.
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: quickpuff doctor
+      description: Paste the output with MAC addresses and serials removed.
+      render: text
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before you submit
+      options:
+        - label: I left out MAC addresses, serial numbers, and real usage dates.
+          required: true

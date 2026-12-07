@@ -62,7 +62,7 @@ class TestUnsupported:
     def test_peak_and_proxy_are_supported(self):
         assert not is_unsupported({"label": "Peak Pro Onyx", "type": "peach"})
         assert not is_unsupported({"label": "Proxy Onyx Core", "type": "toad"})
-        assert not is_unsupported({"device_name": "Proxy 03764 CORE"})
+        assert not is_unsupported({"device_name": "Proxy Demo CORE"})
 
     def test_missing_info_is_supported(self):
         assert not is_unsupported(None)
