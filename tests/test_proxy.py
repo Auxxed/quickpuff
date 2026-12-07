@@ -275,8 +275,8 @@ class TestDeviceSettings:
         assert "units" not in DEVICE_SETTINGS
 
     def test_known_devices_most_recent_first_without_duplicates(self):
-        peak = {"serial": "P1", "device_mac": "AA:BB", "device_name": "Peak Pro 04886", "product": {"family": "peak", "label": "Peak Pro Onyx", "marketing_name": "Onyx"}}
-        proxy = {"serial": "X1", "device_mac": "CC:DD", "device_name": "Proxy 03764", "product": {"family": "proxy", "label": "Proxy Onyx Core", "marketing_name": "Onyx Core"}}
+        peak = {"serial": "P1", "device_mac": "AA:BB", "device_name": "Peak Pro Demo", "product": {"family": "peak", "label": "Peak Pro Onyx", "marketing_name": "Onyx"}}
+        proxy = {"serial": "X1", "device_mac": "CC:DD", "device_name": "Proxy Demo", "product": {"family": "proxy", "label": "Proxy Onyx Core", "marketing_name": "Onyx Core"}}
         devices = remember_device([], peak, 100)
         devices = remember_device(devices, proxy, 200)
         assert [d["serial"] for d in devices] == ["X1", "P1"]
@@ -335,9 +335,9 @@ class TestSwitching:
         from quickpuff.paths import load_config, save_config
 
         devices = {
-            "AA:AA": {"serial": "P1", "device_name": "Peak Pro 04886", "family": "peak",
+            "AA:AA": {"serial": "P1", "device_name": "Peak Pro Demo", "family": "peak",
                       "product": {"family": "peak", "label": "Peak Pro Onyx", "marketing_name": "Onyx"}},
-            "BB:BB": {"serial": "X1", "device_name": "Proxy 03764", "family": "proxy",
+            "BB:BB": {"serial": "X1", "device_name": "Proxy Demo", "family": "proxy",
                       "product": {"family": "proxy", "label": "Proxy Onyx Core", "marketing_name": "Onyx Core"}},
         }
 
@@ -401,8 +401,8 @@ class TestPickDevice:
     """`quickpuff switch [target]` picks which known device to connect."""
 
     DEVICES = [
-        {"name": "Proxy 03764", "label": "Proxy Onyx Core", "family": "proxy", "mac": "f0:ad:4e:4b:5a:05", "serial": "12345", "current": True},
-        {"name": "QuickPuff", "label": "Peak Pro Onyx", "family": "peak", "mac": "f0:ad:4e:38:6e:3c", "serial": "79001", "current": False},
+        {"name": "Proxy Demo", "label": "Proxy Onyx Core", "family": "proxy", "mac": "aa:bb:cc:dd:ee:11", "serial": "12345", "current": True},
+        {"name": "QuickPuff", "label": "Peak Pro Onyx", "family": "peak", "mac": "aa:bb:cc:dd:ee:01", "serial": "PEAK-DEMO", "current": False},
     ]
 
     def test_no_target_flips_to_the_other_device(self):
@@ -415,13 +415,13 @@ class TestPickDevice:
 
         assert pick_device(self.DEVICES, "proxy")["serial"] == "12345"
         assert pick_device(self.DEVICES, "quickpuff")["family"] == "peak"
-        assert pick_device(self.DEVICES, "F0:AD:4E:38:6E:3C")["family"] == "peak"
+        assert pick_device(self.DEVICES, "AA:BB:CC:DD:EE:01")["family"] == "peak"
         assert pick_device(self.DEVICES, "12345")["family"] == "proxy"
 
     def test_ambiguous_or_unknown_targets_refuse(self):
         from quickpuff.cli import pick_device
 
-        two_peaks = [dict(self.DEVICES[1]), {**self.DEVICES[1], "name": "Desk Peak", "mac": "aa:bb:cc:dd:ee:ff", "serial": "79002"}]
+        two_peaks = [dict(self.DEVICES[1]), {**self.DEVICES[1], "name": "Desk Peak", "mac": "aa:bb:cc:dd:ee:ff", "serial": "PEAK-DEMO-2"}]
         with pytest.raises(SystemExit, match="more than one"):
             pick_device(two_peaks, "peak")
         with pytest.raises(SystemExit, match="No known device"):

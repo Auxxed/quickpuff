@@ -9,12 +9,12 @@ def raw(ts, code):
 
 
 def test_cache_survives_a_restart():
-    cache = faults.empty_cache("79AAN-BTBA264-04886")
+    cache = faults.empty_cache("12AB3-CDEF456-78901")
     cache["entries"][5] = parse_entry(5, raw(1_790_000_000, 8))
     cache["end"] = 6
     cache["placed"][5] = 1_790_000_000.0
     faults.save_cache(cache)
-    loaded = faults.load_cache("79AAN-BTBA264-04886")
+    loaded = faults.load_cache("12AB3-CDEF456-78901")
     assert loaded["end"] == 6
     assert loaded["entries"][5].code == 8
     assert loaded["placed"] == {5: 1_790_000_000.0}

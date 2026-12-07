@@ -451,11 +451,11 @@ class TestUiSettings:
 
 
 def test_device_file_stem_is_safe_and_bounded():
-    assert paths.device_file_stem("../79AAN/BTBA 264") == "_79AAN_BTBA_264"
+    assert paths.device_file_stem("../DEMO/SERIAL 1") == "_DEMO_SERIAL_1"
     assert paths.device_file_stem("..") == "peak"
     assert paths.device_file_stem("") == "peak"
     assert len(paths.device_file_stem("A" * 5000)) == 64
-    assert paths.device_file_stem("79AAN-BTBA264-04886") == "79AAN-BTBA264-04886"
+    assert paths.device_file_stem("12AB3-CDEF456-78901") == "12AB3-CDEF456-78901"
 
 
 # ---- the modules that keep state ----------------------------------------------

@@ -2,19 +2,71 @@
 
 [![tests](https://github.com/Auxxed/quickpuff/actions/workflows/tests.yml/badge.svg)](https://github.com/Auxxed/quickpuff/actions/workflows/tests.yml)
 
-**Open-source Linux desktop & CLI control for Puffco Peak Pro and Proxy** — live chamber temperature curves, heat profiles, LED color cycles, battery preservation, wear analytics, and local dab history over BlueZ. Works on **any Linux desktop** via the `quickpuff` CLI, systemd daemon, and streaming **Waybar** module, plus a full graphical bar widget & panel for [Omarchy](https://omarchy.org/).
+QuickPuff is unofficial and not affiliated with Puffco.
+
+It is a Linux desktop and command-line companion for the Peak Pro and the Proxy. The phone app is the official way to run them, and it keeps the only Bluetooth connection. QuickPuff holds that link on your computer instead, so you can set the heat, the lights, and a history that stays on disk, without picking the phone up.
+
+The Bluetooth protocol is reverse-engineered, so a firmware update can break a command. Use it yourself, where that is legal, and only if you are old enough to use the device where you live. The Pivot is not supported.
 
 Website: **https://auxxed.github.io/quickpuff/**
 
-### Key Use Cases
-- **Any Linux Desktop (Arch, Ubuntu, Fedora, Hyprland, Sway, GNOME, KDE)** — Control heat, profiles, LED lights, battery preservation, and multi-device switching from the terminal (`quickpuff`) or stream live status into Waybar (`quickpuff watch --waybar`) with zero polling.
-- **No Phone App Required** — Manage temperature, stealth mode, color cycles, firmware/fault logs, and 80% battery limit straight from your desk without opening the mobile app.
-- **Private Local Analytics & Care** — Keep dab history, session notes, cleaning reminders, atomizer heat-up wear trends, and battery aging stats completely local on disk.
-- **Omarchy Desktop Experience** — Live colorway render of your Peak/Proxy, interactive heat curve, 14 desktop ready shows, Showtime overlays, and yearly Wrapped summaries.
+## Contents
 
-QuickPuff is unofficial and not affiliated with Puffco. It speaks the
-reverse-engineered Lorax Bluetooth protocol, so a Puffco firmware update can
-break it. It supports the **Peak Pro** and **Proxy**; the Pivot is rejected.
+- [Quick start](#quick-start)
+- [What it does](#what-it-does)
+- [Supported devices](#supported-devices)
+- [Install](#install)
+  - [Without Omarchy](#without-omarchy)
+- [Update](#update)
+- [Remove](#remove)
+- [Using it](#using-it)
+  - [Showtime, sounds and the demo](#showtime-sounds-and-the-demo)
+  - [Lantern colors](#lantern-colors)
+  - [On the rest of the desk](#on-the-rest-of-the-desk)
+  - [Flavour first](#flavour-first)
+  - [Wrapped](#wrapped)
+  - [Notifications and reconnecting](#notifications-and-reconnecting)
+  - [Where the usage numbers come from](#where-the-usage-numbers-come-from)
+- [Command line](#command-line)
+- [Bluetooth adapter](#bluetooth-adapter)
+- [What it touches](#what-it-touches)
+- [Development](#development)
+- [Contributing](#contributing)
+- [License](#license)
+
+## Quick start
+
+About a minute, once the Peak or Proxy is awake and the phone app has let go of it. The device only keeps one Bluetooth connection.
+
+**Omarchy**
+
+```bash
+omarchy plugin add https://github.com/Auxxed/quickpuff --enable && ~/.config/omarchy/plugins/auxxed.quickpuff/install.sh
+```
+
+Click the bar widget and choose **Connect**. If a step fails, `quickpuff doctor` names the command that fixes it.
+
+**Any other Linux desktop** (Python 3.10 or newer, BlueZ, systemd):
+
+```bash
+git clone https://github.com/Auxxed/quickpuff.git
+cd quickpuff
+./install.sh
+quickpuff doctor
+quickpuff scan
+quickpuff connect
+```
+
+Nothing nearby to connect? `quickpuff demo` plays a full heat cycle through the bar and the panel. It does not heat the device or count a dab.
+
+Install details, the Waybar snippet, and how to remove it are further down.
+
+## What it does
+
+- On Arch, Ubuntu, Fedora, Hyprland, Sway, GNOME, or KDE: heat, profiles, lights, the 80% charge limit, and switching between devices, from the `quickpuff` command. `quickpuff watch --waybar` prints a line when the status changes, so Waybar does not poll.
+- Temperature, stealth mode, colour cycles, the fault log, and battery preservation, with the phone app closed.
+- Dab history, notes, cleaning reminders, and the slow wear trends stay in files on this computer.
+- On [Omarchy](https://omarchy.org/) there is also the panel: your Peak or Proxy drawn in its colourway, the live heat curve, 14 ready shows, Showtime, and a year wrapped.
 
 <p align="center">
   <img src="screenshots/demo.webp" width="376" alt="A heat cycle in the QuickPuff panel: preheating with the live heat curve, ready, the session countdown, and the summary of the last session"><br>
@@ -29,15 +81,12 @@ break it. It supports the **Peak Pro** and **Proxy**; the Pivot is rejected.
   </tr>
   <tr>
     <td align="center"><img src="screenshots/lights-cycles.png" width="270" alt="Lights tab, further down: colour cycles, palettes and saved lights"><br><sub>Lights · Cycles and saved lights</sub></td>
-    <td align="center"><img src="screenshots/usage-stats.png" width="270" alt="Usage stats: counts, the daily chart and habits"><br><sub>Usage · Stats</sub></td>
-    <td align="center"><img src="screenshots/usage-history.png" width="270" alt="Usage history: every dab, with a note you can add"><br><sub>Usage · History</sub></td>
-  </tr>
-  <tr>
     <td align="center"><img src="screenshots/care.png" width="270" alt="Care tab: battery, cleaning and goals"><br><sub>Care</sub></td>
     <td align="center"><img src="screenshots/device.png" width="270" alt="Device tab: name, model, battery health and firmware"><br><sub>Device</sub></td>
-    <td></td>
   </tr>
 </table>
+
+Usage stats and history are not pictured. The shots that used to be here were from a real device (dates, streak, lifetime count). They can come back as sample data: a device renamed to something like QUICKPUFF, an obvious placeholder serial, and made-up dates. `quickpuff demo` plays a heat cycle, and it does not fill in that history.
 
 ## Supported devices
 
@@ -611,6 +660,10 @@ scratch (oscillators, filtered noise and a small reverb), with the firework,
 liftoff and confetti cues built on public-domain (CC0) recordings from
 Freesound, listed in `tools/sources/SOURCES.md`. `python3 tools/make-sounds.py`
 rebuilds them; it needs numpy and ffmpeg.
+
+## Contributing
+
+Bug reports, and notes from a Peak or Proxy this project has not seen yet, are welcome. Proxy support in particular still needs a try on real hardware. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to run the tests. Please leave real Bluetooth addresses, serial numbers, and usage screenshots out of issues.
 
 ## License
 
