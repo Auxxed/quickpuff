@@ -8,6 +8,7 @@ climb. A trace starts when a cycle does and stays readable after it ends, as
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from .constants import OperatingState
@@ -42,14 +43,18 @@ class HeatTrace:
             # The cycle is over; keep the curve as the last session.
             self.active = False
             return
-        elapsed = now - self.started if self.started is not None else 0.0
+        elapsed = max(0.0, now - self.started) if self.started is not None else 0.0
         if new_state == ACTIVE and self.ready_at is None:
             self.ready_at = round(elapsed, 1)
         if new_state == FADE and self.fade_at is None:
             self.fade_at = round(elapsed, 1)
+        if isinstance(temp_f, bool):
+            return
         try:
             temp = float(temp_f)
         except (TypeError, ValueError):
+            return
+        if not math.isfinite(temp):
             return
         if self.points and elapsed - self.points[-1][0] < STEP_S:
             return
@@ -63,8 +68,12 @@ class HeatTrace:
         self.ready_at = None
         self.fade_at = None
         self.active = True
+        if target_f is None or isinstance(target_f, bool):
+            self.target_f = None
+            return
         try:
-            self.target_f = float(target_f) if target_f is not None else None
+            t = float(target_f)
+            self.target_f = t if math.isfinite(t) else None
         except (TypeError, ValueError):
             self.target_f = None
 

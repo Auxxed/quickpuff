@@ -50,6 +50,8 @@ def normalize(steps: list[Any]) -> list[tuple[float, float]]:
     for step in steps:
         if not isinstance(step, (list, tuple)) or len(step) != 2:
             raise ValueError("A ramp step is a pair: seconds after Ready, offset in °F")
+        if isinstance(step[0], bool) or isinstance(step[1], bool):
+            raise ValueError("A ramp step is a pair: seconds after Ready, offset in °F")
         at, offset = float(step[0]), float(step[1])
         if not (0 <= at <= MAX_STEP_AT_S and -150 <= offset <= 150):
             raise ValueError(f"Step {at:g}s {offset:+g}°F is out of range (0–{MAX_STEP_AT_S:g} s, ±150 °F)")

@@ -10,7 +10,7 @@ class PuffcoUtils:
     @staticmethod
     def revision_number_to_string(value) -> str:
         rev_letters = "ABCDEFGHJKMNPRTUVWXYZ"
-        if not isinstance(value, int) or value < 0:
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             return str(value)
         if value == 0:
             return "X*"
@@ -68,10 +68,15 @@ class PuffcoUtils:
     @staticmethod
     def format_birthday(unix: int | None) -> str:
         """Device first-use date from `/u/sys/bday`."""
+        if isinstance(unix, bool):
+            return ""
         try:
             stamp = int(unix)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return ""
         if stamp <= 0:
             return ""
-        return datetime.fromtimestamp(stamp).strftime("%b %d, %Y").replace(" 0", " ")
+        try:
+            return datetime.fromtimestamp(stamp).strftime("%b %d, %Y").replace(" 0", " ")
+        except (OSError, OverflowError, ValueError):
+            return ""

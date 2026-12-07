@@ -13,10 +13,13 @@ and still supply per-session temperature, duration and color.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import re
 import statistics
 import time
+from bisect import bisect_left, bisect_right
+from collections import Counter
 from datetime import datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
@@ -137,11 +140,11 @@ def record_total(total_dabs: int | None) -> dict[str, Any] | None:
     Call this every time a fresh `total_dabs` reading comes back from the
     device. Returns the logged event, or None if nothing changed.
     """
-    if total_dabs is None:
+    if total_dabs is None or isinstance(total_dabs, bool):
         return None
     try:
         total_dabs = int(total_dabs)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if total_dabs < 0:
         return None
@@ -242,9 +245,11 @@ def record_cycle(
 
 
 def _battery_pct(battery: Any) -> int | None:
+    if isinstance(battery, bool):
+        return None
     try:
         pct = int(battery)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     # A Peak won't heat near 5%, so 0 is a reading that was never taken.
     return pct if 1 <= pct <= 100 else None
@@ -333,19 +338,22 @@ def battery_capacity_fields(raw_capacity: Any, rated_mah: Any, family: str = "pe
     own. The Proxy's isn't published, so its health waits for the user's.
     """
     default = DEFAULT_RATED_MAH if family != "proxy" else None
-    try:
-        rated = int(rated_mah)
-    except (TypeError, ValueError):
+    if isinstance(rated_mah, bool):
         rated = default
+    else:
+        try:
+            rated = int(rated_mah)
+        except (TypeError, ValueError, OverflowError):
+            rated = default
     if rated is not None and not 500 <= rated <= 10000:
         rated = default
     mah = None
-    if raw_capacity is not None:
+    if raw_capacity is not None and not isinstance(raw_capacity, bool):
         try:
             value = float(raw_capacity) / COULOMBS_PER_MAH
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             value = 0.0
-        if 100 <= value <= 20000:
+        if math.isfinite(value) and 100 <= value <= 20000:
             mah = round(value)
     return {
         "battery_capacity_mah": mah,
@@ -425,14 +433,15 @@ def _current_streak(daily: dict[str, int], today: datetime) -> int:
 
 
 def _best_streak(daily: dict[str, int]) -> int:
-    dates = sorted(
-        datetime.strptime(key, "%Y-%m-%d") for key, count in daily.items() if count > 0
+    fromisoformat = datetime.fromisoformat
+    ords = sorted(
+        fromisoformat(key).toordinal() for key, count in daily.items() if count > 0
     )
-    if not dates:
+    if not ords:
         return 0
     best = run = 1
-    for prev, nxt in pairwise(dates):
-        if (nxt - prev).days == 1:
+    for prev, nxt in pairwise(ords):
+        if nxt - prev == 1:
             run += 1
             if run > best:
                 best = run
@@ -459,32 +468,61 @@ def get_stats(days: int = 14) -> dict[str, Any]:
     month_start = today.replace(day=1)
     year_start = today.replace(month=1, day=1)
 
+    today_ts = today.timestamp()
+    week_ts = week_start.timestamp()
+    month_ts = month_start.timestamp()
+    year_ts = year_start.timestamp()
+    n_today = n_week = n_month = n_year = tracked = 0
+
     daily: dict[str, int] = {}
     hours = [0] * 24
-    temps: list[float] = []
-    times: list[float] = []
+    temp_sum = 0.0
+    temp_n = 0
+    time_sum = 0.0
+    time_n = 0
     color_counts: dict[str, int] = {}
+    fromtimestamp = datetime.fromtimestamp
     for e in counted:
         delta = int(e.get("delta", 0))
-        stamp = datetime.fromtimestamp(e.get("ts", 0))
-        day = stamp.strftime("%Y-%m-%d")
+        ts = e.get("ts", 0)
+        tracked += delta
+        if ts >= year_ts:
+            n_year += delta
+        if ts >= month_ts:
+            n_month += delta
+        if ts >= week_ts:
+            n_week += delta
+        if ts >= today_ts:
+            n_today += delta
+        stamp = fromtimestamp(ts)
+        day = f"{stamp.year:04d}-{stamp.month:02d}-{stamp.day:02d}"
         daily[day] = daily.get(day, 0) + delta
         hours[stamp.hour] += delta
     for e in events:
         delta = int(e.get("delta", 0))
-        if e.get("temp_f") is not None:
+        weight = max(1, delta)
+        tf = e.get("temp_f")
+        if tf is not None and not isinstance(tf, bool):
             try:
-                temps.extend([float(e["temp_f"])] * max(1, delta))
+                val = float(tf)
+                if math.isfinite(val):
+                    temp_sum += val * weight
+                    temp_n += weight
             except (TypeError, ValueError):
                 pass
-        if e.get("time_s") is not None:
+        ts_val = e.get("time_s")
+        if ts_val is not None and not isinstance(ts_val, bool):
             try:
-                times.extend([float(e["time_s"])] * max(1, delta))
+                val = float(ts_val)
+                if math.isfinite(val):
+                    time_sum += val * weight
+                    time_n += weight
             except (TypeError, ValueError):
                 pass
-        color = str(e.get("color") or "")
-        if color.startswith("#") and len(color) == 7:
-            color_counts[color.lower()] = color_counts.get(color.lower(), 0) + delta
+        color = e.get("color")
+        if isinstance(color, str) and len(color) == 7 and color[0] == "#":
+            lc = color.lower()
+            color_counts[lc] = color_counts.get(lc, 0) + delta
 
     series = []
     for i in range(days - 1, -1, -1):
@@ -496,38 +534,38 @@ def get_stats(days: int = 14) -> dict[str, Any]:
     weekdays = []
     for i in range(7):
         day = sunday + timedelta(days=i)
+        key = _day_key(day)
         weekdays.append(
             {
-                "date": _day_key(day),
-                "count": daily.get(_day_key(day), 0),
+                "date": key,
+                "count": daily.get(key, 0),
                 "today": day == today,
             }
         )
 
-    tracked = sum(int(e.get("delta", 0)) for e in counted)
     first = data.get("first_seen")
     if first:
-        span = max(1, (today - datetime.fromtimestamp(first).replace(
+        span = max(1, (today - fromtimestamp(first).replace(
             hour=0, minute=0, second=0, microsecond=0
         )).days + 1)
     else:
         span = 1
     hour_total = sum(hours)
-    top_hour = max(range(24), key=lambda h: hours[h]) if hour_total else None
+    top_hour = max(range(24), key=hours.__getitem__) if hour_total else None
     colors = [
         hex_color
         for hex_color, _count in sorted(
             color_counts.items(), key=lambda item: item[1], reverse=True
         )[:8]
     ]
-    avg_temp = _mean(temps)
-    avg_time = _mean(times)
+    avg_temp = temp_sum / temp_n if temp_n else None
+    avg_time = time_sum / time_n if time_n else None
 
     return {
-        "today": _sum_since(counted, today.timestamp()),
-        "this_week": _sum_since(counted, week_start.timestamp()),
-        "this_month": _sum_since(counted, month_start.timestamp()),
-        "this_year": _sum_since(counted, year_start.timestamp()),
+        "today": n_today,
+        "this_week": n_week,
+        "this_month": n_month,
+        "this_year": n_year,
         "source": "device" if data.get("device_sessions") else "local",
         "tracked_total": tracked,
         "tracking_since": first,
@@ -581,17 +619,19 @@ def _session_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
             }
         )
     readings = sorted((float(e["ts"]), e["battery"]) for e in data.get("events", []) if e.get("battery"))
+    reading_ts = [at for at, _ in readings]
     for s in device:
         temp_c = s.get("temp_c")
+        s_ts = float(s["ts"])
         rows.append(
             {
                 "key": f"d{int(s['index'])}",
-                "ts": float(s["ts"]),
+                "ts": s_ts,
                 "profile": s.get("profile"),
                 "temp_c": temp_c,
                 "temp_f": None if temp_c is None else round(float(temp_c) * 9 / 5 + 32),
                 "preheat_s": s.get("preheat_s"),
-                "battery": _battery_near(readings, float(s["ts"])),
+                "battery": _battery_near(readings, s_ts, reading_ts),
             }
         )
     return rows
@@ -601,10 +641,29 @@ def _session_rows(data: dict[str, Any]) -> list[dict[str, Any]]:
 BATTERY_MATCH_S = 120
 
 
-def _battery_near(readings: list[tuple[float, int]], ts: float) -> int | None:
+def _battery_near(
+    readings: list[tuple[float, int]],
+    ts: float,
+    reading_ts: list[float] | None = None,
+) -> int | None:
     """Battery QuickPuff read after the cycle it watched at the same moment."""
-    near = [(abs(at - ts), pct) for at, pct in readings if abs(at - ts) <= BATTERY_MATCH_S]
-    return min(near)[1] if near else None
+    if not readings:
+        return None
+    if reading_ts is None:
+        reading_ts = [at for at, _ in readings]
+    lo = bisect_left(reading_ts, ts - BATTERY_MATCH_S)
+    hi = bisect_right(reading_ts, ts + BATTERY_MATCH_S)
+    if lo >= hi:
+        return None
+    best_dist = float("inf")
+    best_pct = None
+    for i in range(lo, hi):
+        at, pct = readings[i]
+        dist = abs(at - ts)
+        if dist < best_dist or (dist == best_dist and (best_pct is None or pct < best_pct)):
+            best_dist = dist
+            best_pct = pct
+    return best_pct
 
 
 def list_sessions(limit: int = 50, offset: int = 0) -> dict[str, Any]:
@@ -652,12 +711,12 @@ def week_summary(week_start: datetime) -> dict[str, Any]:
     def total(lo: float, hi: float) -> int:
         return sum(int(e.get("delta", 0)) for e in counted if lo <= float(e.get("ts", 0)) < hi)
 
-    profiles = [
+    profiles = Counter(
         int(s["profile"])
         for s in data.get("device_sessions") or []
         if s.get("profile") is not None and start <= float(s["ts"]) < end
-    ]
-    top = max(sorted(set(profiles)), key=profiles.count) if profiles else None
+    )
+    top = max(sorted(profiles), key=profiles.__getitem__) if profiles else None
     return {"start": start, "count": total(start, end), "previous": total(before, start), "top_profile": top}
 
 
@@ -679,13 +738,12 @@ def _period_bounds(period: str, now: datetime) -> tuple[datetime, datetime | Non
     return datetime.fromtimestamp(0), None, "All time"
 
 
-def _personality(rows: list[dict[str, Any]], top_share: float | None, avg_temp_f: float | None) -> dict[str, str]:
-    """A fun title for how you dab, from the strongest pattern in the rows."""
-    n = len(rows)
-    hours = [datetime.fromtimestamp(r["ts"]).hour for r in rows]
-    late = sum(h >= 22 or h < 5 for h in hours) / n
-    early = sum(5 <= h < 11 for h in hours) / n
-    weekend = sum(datetime.fromtimestamp(r["ts"]).weekday() >= 5 for r in rows) / n
+def _personality_from_counts(
+    n: int, late_n: int, early_n: int, weekend_n: int, top_share: float | None, avg_temp_f: float | None
+) -> dict[str, str]:
+    late = late_n / n
+    early = early_n / n
+    weekend = weekend_n / n
     if late >= 0.35:
         return {"title": "Night Owl", "line": "Your best sessions happen after dark."}
     if early >= 0.35:
@@ -699,6 +757,23 @@ def _personality(rows: list[dict[str, Any]], top_share: float | None, avg_temp_f
     if top_share is not None and top_share >= 0.7:
         return {"title": "Creature of Habit", "line": "You know exactly what you like."}
     return {"title": "Steady Sesher", "line": "Consistent, balanced, always ready."}
+
+
+def _personality(rows: list[dict[str, Any]], top_share: float | None, avg_temp_f: float | None) -> dict[str, str]:
+    """A fun title for how you dab, from the strongest pattern in the rows."""
+    n = len(rows)
+    late_n = early_n = weekend_n = 0
+    fromtimestamp = datetime.fromtimestamp
+    for r in rows:
+        dt = fromtimestamp(r["ts"])
+        h = dt.hour
+        if h >= 22 or h < 5:
+            late_n += 1
+        elif 5 <= h < 11:
+            early_n += 1
+        if dt.weekday() >= 5:
+            weekend_n += 1
+    return _personality_from_counts(n, late_n, early_n, weekend_n, top_share, avg_temp_f)
 
 
 def wrapped(period: str = "month", now: datetime | None = None, profiles: list[dict[str, Any]] | None = None) -> dict[str, Any]:
@@ -717,42 +792,77 @@ def wrapped(period: str = "month", now: datetime | None = None, profiles: list[d
     # month for the first 9 of this one, not all of it.
     previous = None
     if before is not None:
-        until = min(lo, before.timestamp() + (hi - lo))
-        previous = sum(before.timestamp() <= r["ts"] < until for r in every)
+        b_ts = before.timestamp()
+        until = min(lo, b_ts + (hi - lo))
+        previous = sum(b_ts <= r["ts"] < until for r in every)
     out: dict[str, Any] = {"period": period, "label": label, "sessions": len(rows), "previous": previous}
     if not rows:
         return out
     daily: dict[str, int] = {}
+    hour_counts = [0] * 24
+    wd_counts = [0] * 7
+    profile_counts: Counter[int] = Counter()
+    used_n = 0
+    temp_sum = 0.0
+    temp_n = 0
+    hottest = None
+    hottest_temp = -float("inf")
+    preheat_sum = 0.0
+    preheat_n = 0
+    late_n = early_n = weekend_n = 0
+    fromtimestamp = datetime.fromtimestamp
     for r in rows:
-        key = _day_key(datetime.fromtimestamp(r["ts"]))
+        dt = fromtimestamp(r["ts"])
+        key = f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}"
         daily[key] = daily.get(key, 0) + 1
-    busiest = max(sorted(daily), key=daily.get)
-    hours = [datetime.fromtimestamp(r["ts"]).hour for r in rows]
-    weekdays = [datetime.fromtimestamp(r["ts"]).weekday() for r in rows]
-    used = [int(r["profile"]) for r in rows if r.get("profile") is not None]
+        h = dt.hour
+        hour_counts[h] += 1
+        if h >= 22 or h < 5:
+            late_n += 1
+        elif 5 <= h < 11:
+            early_n += 1
+        wd = dt.weekday()
+        wd_counts[wd] += 1
+        if wd >= 5:
+            weekend_n += 1
+        prof = r.get("profile")
+        if prof is not None:
+            profile_counts[int(prof)] += 1
+            used_n += 1
+        tf = r.get("temp_f")
+        if tf is not None:
+            ftf = float(tf)
+            temp_sum += ftf
+            temp_n += 1
+            if ftf > hottest_temp:
+                hottest_temp = ftf
+                hottest = r
+        ph = r.get("preheat_s")
+        if ph:
+            preheat_sum += float(ph)
+            preheat_n += 1
+    busiest = max(sorted(daily), key=daily.__getitem__)
     names = {int(p["index"]): p for p in (profiles or []) if isinstance(p, dict) and isinstance(p.get("index"), int)}
     top = None
-    if used:
-        index = max(sorted(set(used)), key=used.count)
+    if used_n:
+        index = max(sorted(profile_counts), key=profile_counts.__getitem__)
+        cnt = profile_counts[index]
         meta = names.get(index, {})
         top = {"index": index, "name": str(meta.get("name") or f"Profile {index + 1}")[:40],
                "color": meta.get("color") if isinstance(meta.get("color"), str) else None,
-               "count": used.count(index), "share": round(used.count(index) / len(used), 3)}
-    temps = [float(r["temp_f"]) for r in rows if r.get("temp_f") is not None]
-    hottest = max((r for r in rows if r.get("temp_f") is not None), key=lambda r: r["temp_f"], default=None)
-    preheats = [float(r["preheat_s"]) for r in rows if r.get("preheat_s")]
-    avg_temp = _mean(temps)
+               "count": cnt, "share": round(cnt / used_n, 3)}
+    avg_temp = temp_sum / temp_n if temp_n else None
     out.update({
         "first_ts": rows[0]["ts"],
         "days_active": len(daily),
         "best_streak": _best_streak(daily),
         "busiest_day": {"date": busiest, "count": daily[busiest]},
         "top_profile": top,
-        "top_hour": max(range(24), key=hours.count),
-        "top_weekday": WEEKDAY_NAMES[max(range(7), key=weekdays.count)],
+        "top_hour": max(range(24), key=hour_counts.__getitem__),
+        "top_weekday": WEEKDAY_NAMES[max(range(7), key=wd_counts.__getitem__)],
         "hottest": None if hottest is None else {"temp_f": round(hottest["temp_f"]), "ts": hottest["ts"]},
         "avg_temp_f": None if avg_temp is None else round(avg_temp),
-        "avg_heatup_s": None if not preheats else round(_mean(preheats)),
-        "personality": _personality(rows, top["share"] if top else None, avg_temp),
+        "avg_heatup_s": None if not preheat_n else round(preheat_sum / preheat_n),
+        "personality": _personality_from_counts(len(rows), late_n, early_n, weekend_n, top["share"] if top else None, avg_temp),
     })
     return out
