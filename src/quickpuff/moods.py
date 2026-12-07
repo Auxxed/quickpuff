@@ -19,6 +19,7 @@ another particle engine (partphy2) that isn't ported yet.
 
 from __future__ import annotations
 
+from bisect import bisect_left
 import math
 import sys
 from typing import Any
@@ -104,6 +105,10 @@ _REF_U = 0.197839824821408
 _REF_V = 0.46833630293241
 
 
+_M1 = (-1836216.146601413, -3205832.374331522, 10550402.85844013)
+_M2 = (-14729646.91512916, 4250821.495452787, 1283157.104404885)
+
+
 def _max_chroma(lightness: float, hue: float) -> float:
     l = min(max(lightness, 0), 100)
     if l == 0:
@@ -112,15 +117,23 @@ def _max_chroma(lightness: float, hue: float) -> float:
     sh, ch = math.sin(h), math.cos(h)
     sub1 = (l + 16) ** 3 / 1560896
     sub2 = sub1 if sub1 > _EPSILON else 27 * l / 24389
-    m1 = [-1836216.146601413, -3205832.374331522, 10550402.85844013]
-    m2 = [-14729646.91512916, 4250821.495452787, 1283157.104404885]
-    best = sys.float_info.max
-    for i in range(3):
-        top = 11700000 * sub2
-        bottom = (m1[i] * sh + m2[i] * ch) * sub2
-        candidates = [l * top / bottom, l * (top - 11700000) / (bottom + 1921696 * sh)]
-        best = min([best] + [c for c in candidates if c > 0])
-    return min(best, 175.2)
+    best = 175.2
+    top = 11700000 * sub2
+    l_top = l * top
+    l_top2 = l * (top - 11700000)
+    sh_term = 1921696 * sh
+    for m1, m2 in zip(_M1, _M2):
+        bottom = (m1 * sh + m2 * ch) * sub2
+        if bottom != 0.0:
+            c1 = l_top / bottom
+            if 0.0 < c1 < best:
+                best = c1
+        denom2 = bottom + sh_term
+        if denom2 != 0.0:
+            c2 = l_top2 / denom2
+            if 0.0 < c2 < best:
+                best = c2
+    return best
 
 
 def _from_linear(c: float) -> float:
@@ -179,14 +192,7 @@ def _triple_to_hex(rgb: list[float]) -> str:
 
 
 def _lower_bound(xs: list[float], x: float) -> int:
-    lo, hi = 0, len(xs)
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if xs[mid] < x:
-            lo = mid + 1
-        else:
-            hi = mid
-    return hi
+    return bisect_left(xs, x)
 
 
 def _cubic_zero_deriv(ts: list[float], ys: list[float], xs: list[float]) -> list[float]:

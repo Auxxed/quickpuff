@@ -20,6 +20,7 @@ Each trend compares the earliest sessions with the latest, and stays
 
 from __future__ import annotations
 
+import math
 import statistics
 from bisect import bisect_right
 from datetime import datetime
@@ -50,7 +51,8 @@ def _c_to_f(c: float) -> int:
 
 
 def _month(ts: float) -> str:
-    return datetime.fromtimestamp(ts).strftime("%Y-%m")
+    dt = datetime.fromtimestamp(ts)
+    return f"{dt.year:04d}-{dt.month:02d}"
 
 
 def _months(points: list[tuple[float, float]], digits: int) -> list[dict[str, Any]]:
@@ -97,11 +99,13 @@ def heatup(device_sessions: list[dict]) -> dict[str, Any]:
         ts = float(s["ts"])
         warm = previous is not None and ts - previous < WARM_GAP_S
         previous = ts
+        if isinstance(s.get("preheat_s"), bool) or isinstance(s.get("temp_c"), bool):
+            continue
         try:
             preheat, temp_c = float(s["preheat_s"]), float(s["temp_c"])
         except (KeyError, TypeError, ValueError):
             continue
-        if warm or preheat <= 0 or temp_c <= AMBIENT_C + 50:
+        if warm or not (math.isfinite(preheat) and math.isfinite(temp_c)) or preheat <= 0 or temp_c <= AMBIENT_C + 50:
             continue
         cold.append((ts, preheat, temp_c))
     if not cold:
@@ -115,13 +119,17 @@ def heatup(device_sessions: list[dict]) -> dict[str, Any]:
     return out
 
 
+def _finite_num(value: Any) -> bool:
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
 def battery_per_dab(events: list[dict], device_sessions: list[dict]) -> dict[str, Any]:
     """Percent of the pack each dab costs."""
-    measured = [e for e in events if isinstance(e.get("battery"), (int, float)) and e.get("ts") is not None]
+    measured = [e for e in events if _finite_num(e.get("battery")) and _finite_num(e.get("ts"))]
     points: list[tuple[float, float]] = []
     for e in measured:
         start = e.get("battery_start")
-        if isinstance(start, (int, float)) and start > e["battery"]:
+        if _finite_num(start) and start > e["battery"]:
             points.append((float(e["ts"]), float(start - e["battery"])))
     readings = sorted((float(e["ts"]), int(e["battery"])) for e in measured if "battery_start" not in e)
     starts = sorted(float(s["ts"]) for s in device_sessions) or sorted(

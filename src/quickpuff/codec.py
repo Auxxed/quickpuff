@@ -10,25 +10,37 @@ import cbor2
 
 HEX6 = re.compile(r"#?([0-9a-fA-F]{6})$")
 C32 = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+_ULID_TABLE = {ch: i for i, ch in enumerate(C32)}
+_ULID_TABLE.update({ch.lower(): i for i, ch in enumerate(C32)})
+for _k in "iIlL":
+    _ULID_TABLE[_k] = 1
+for _k in "oO":
+    _ULID_TABLE[_k] = 0
+_ULID_SHIFTS = tuple(range(125, -1, -5))
+_ULID_MASK = (1 << 128) - 1
 
 
 def ulid26_to_16(u: str) -> bytes:
-    table = {ch: i for i, ch in enumerate(C32)}
-    for k in "iIlL":
-        table[k] = table["1"]
-    for k in "oO":
-        table[k] = table["0"]
+    table = _ULID_TABLE
     value = 0
     for ch in u:
         value = (value << 5) | table[ch]
-    value &= (1 << 128) - 1
-    return value.to_bytes(16, "big")
+    return (value & _ULID_MASK).to_bytes(16, "big")
 
 
 def ulid16_to_str(raw: bytes) -> str:
     n = int.from_bytes(raw, "big")
-    bits = "00" + bin(n)[2:].zfill(128)
-    return "".join(C32[int(bits[i : i + 5], 2)] for i in range(0, 130, 5))
+    c32 = C32
+    return "".join(c32[(n >> s) & 31] for s in _ULID_SHIFTS)
+
+
+def _parse_hex6(value: object) -> bytes:
+    if not isinstance(value, str):
+        raise ValueError(f"expected hex color string, got {value!r}")
+    match = HEX6.fullmatch(value)
+    if match is None:
+        raise ValueError(f"invalid hex color: {value!r}")
+    return bytes.fromhex(match.group(1))
 
 
 def hexify(obj, key=None):
@@ -38,9 +50,9 @@ def hexify(obj, key=None):
         # A lamp's colour table ("color" on pikaled2, "colors" on migrtn1) is one
         # packed RGB byte string, as the app's rgbArray format writes it.
         if key in ("color", "colors"):
-            return b"".join(bytes.fromhex(HEX6.fullmatch(x).group(1)) for x in obj)
+            return b"".join(_parse_hex6(x) for x in obj)
         if key == "userColors":
-            return [bytes.fromhex(HEX6.fullmatch(x).group(1)) for x in obj]
+            return [_parse_hex6(x) for x in obj]
         return [hexify(v) for v in obj]
     if isinstance(obj, str):
         if key and key.endswith("Ulid") and len(obj) == 26:
@@ -80,9 +92,10 @@ def _decode(obj, parent=None, key=None):
     if isinstance(obj, (bytes, bytearray)):
         raw = bytes(obj)
         if key in ("color", "colors"):
-            n = parent.get("colorLen") if key == "color" else None if isinstance(parent, dict) else None
-            n = int(n) if isinstance(n, int) and n > 0 else len(raw) // 3
-            return [_hex(raw[i * 3 : i * 3 + 3]) for i in range(n) if len(raw[i * 3 : i * 3 + 3]) == 3]
+            n = parent.get("colorLen") if key == "color" and isinstance(parent, dict) else None
+            n = int(n) if isinstance(n, int) and not isinstance(n, bool) and n > 0 else len(raw) // 3
+            n = min(n, len(raw) // 3)
+            return [_hex(raw[i * 3 : i * 3 + 3]) for i in range(n)]
         if isinstance(key, str) and key.endswith("Ulid") and len(raw) == 16:
             return ulid16_to_str(raw)
         if len(raw) == 3:
