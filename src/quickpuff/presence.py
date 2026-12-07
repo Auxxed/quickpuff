@@ -21,10 +21,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import signal
 from collections.abc import Callable
 
 from . import bluez
+from .proc import reap
 
 log = logging.getLogger("quickpuff.presence")
 
@@ -142,18 +142,7 @@ class SeatPresence:
         except Exception as exc:
             # wait_for gives up on waiting, not on the process: without this a
             # wedged helper would be left behind every poll, forever.
-            if proc and proc.returncode is None:
-                pid = getattr(proc, "pid", None)
-                if pid:
-                    try:
-                        os.killpg(pid, signal.SIGKILL)
-                    except OSError:
-                        pass
-                try:
-                    proc.kill()
-                    await proc.wait()
-                except Exception:
-                    pass
+            await reap(proc)
             log.debug("lock helper failed: %s", exc)
             return self._screen_locked
         return code == 0

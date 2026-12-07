@@ -22,6 +22,7 @@ from typing import Any
 
 from .constants import OperatingState
 from .lights import normalize_color
+from .proc import reap
 
 log = logging.getLogger("quickpuff.desk")
 
@@ -164,9 +165,8 @@ class Desk:
             try:
                 await asyncio.wait_for(proc.wait(), CALL_TIMEOUT_S)
             except asyncio.TimeoutError:
-                proc.kill()
-                await proc.wait()
+                await reap(proc)
                 log.warning("Desk: %s %s timed out", argv[3], argv[4])
             except asyncio.CancelledError:
-                proc.kill()
+                await reap(proc)
                 raise
