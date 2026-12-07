@@ -2,9 +2,15 @@
 
 [![tests](https://github.com/Auxxed/quickpuff/actions/workflows/tests.yml/badge.svg)](https://github.com/Auxxed/quickpuff/actions/workflows/tests.yml)
 
-Puffco Peak Pro and Proxy controls for the [Omarchy](https://omarchy.org/) bar:
-chamber temperature and battery at a glance, heat and profile controls, LED
-colors, and usage stats read straight from the device.
+**Open-source Linux desktop & CLI control for Puffco Peak Pro and Proxy** — live chamber temperature curves, heat profiles, LED color cycles, battery preservation, wear analytics, and local dab history over BlueZ. Works on **any Linux desktop** via the `quickpuff` CLI, systemd daemon, and streaming **Waybar** module, plus a full graphical bar widget & panel for [Omarchy](https://omarchy.org/).
+
+Website: **https://auxxed.github.io/quickpuff/**
+
+### Key Use Cases
+- **Any Linux Desktop (Arch, Ubuntu, Fedora, Hyprland, Sway, GNOME, KDE)** — Control heat, profiles, LED lights, battery preservation, and multi-device switching from the terminal (`quickpuff`) or stream live status into Waybar (`quickpuff watch --waybar`) with zero polling.
+- **No Phone App Required** — Manage temperature, stealth mode, color cycles, firmware/fault logs, and 80% battery limit straight from your desk without opening the mobile app.
+- **Private Local Analytics & Care** — Keep dab history, session notes, cleaning reminders, atomizer heat-up wear trends, and battery aging stats completely local on disk.
+- **Omarchy Desktop Experience** — Live colorway render of your Peak/Proxy, interactive heat curve, 14 desktop ready shows, Showtime overlays, and yearly Wrapped summaries.
 
 QuickPuff is unofficial and not affiliated with Puffco. It speaks the
 reverse-engineered Lorax Bluetooth protocol, so a Puffco firmware update can

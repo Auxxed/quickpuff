@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuickPuff — Open-Source Linux Bluetooth Control for Puffco Peak Pro &amp; Proxy</title>
+<meta name="description" content="Control your Puffco Peak Pro and Proxy from any Linux desktop: Bluetooth daemon, CLI, Waybar module, and Omarchy panel with live heat curves, LED color cycles, and local dab history.">
+<style>
+  :root {
+    --bg: #0b0b10;
+    --surface: #14141d;
+    --surface-2: #1c1c29;
+    --border: rgba(255,255,255,.09);
+    --text: #f3f1f7;
+    --muted: #a19cb5;
+    --amber: #ff9e3b;
+    --coral: #ff5666;
+    --violet: #b07cff;
+    --radius: 18px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(1000px 550px at 80% -5%, rgba(255,158,59,.16), transparent 60%),
+      radial-gradient(800px 500px at 15% 15%, rgba(176,124,255,.14), transparent 60%),
+      var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+  }
+  a { color: var(--amber); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 0 24px; }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 22px 0; border-bottom: 1px solid var(--border);
+  }
+  .brand { font-weight: 800; font-size: 1.08rem; letter-spacing: -0.02em; color: var(--text); display: flex; align-items: center; gap: 10px; }
+  .orb { width: 12px; height: 12px; border-radius: 50%; background: linear-gradient(135deg, var(--amber), var(--coral)); box-shadow: 0 0 14px var(--amber); }
+  nav { display: flex; gap: 22px; align-items: center; font-size: 0.94rem; }
+  nav a { color: var(--muted); }
+  nav a:hover { color: var(--text); text-decoration: none; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; padding: 11px 18px;
+    border-radius: 11px; font-weight: 600; font-size: 0.94rem;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    cursor: pointer; transition: transform .15s, border-color .15s;
+  }
+  .btn:hover { transform: translateY(-1px); border-color: rgba(255,158,59,.55); text-decoration: none; }
+  .btn.primary { background: linear-gradient(135deg, var(--amber), var(--coral)); border: none; color: #160c07; }
+  .hero {
+    display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 46px; align-items: center;
+    padding: 68px 0 52px;
+  }
+  .pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px;
+    background: rgba(255,158,59,.13); border: 1px solid rgba(255,158,59,.3);
+    color: var(--amber); font-size: 0.82rem; font-weight: 600; margin-bottom: 18px;
+  }
+  h1 { font-size: clamp(2.2rem, 4.3vw, 3.4rem); line-height: 1.07; letter-spacing: -0.03em; margin: 0 0 18px; }
+  .lead { font-size: 1.1rem; color: var(--muted); margin: 0 0 28px; max-width: 56ch; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+  .disclaimer { font-size: 0.84rem; color: var(--muted); opacity: .85; }
+  .demo-wrap {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 22px;
+    padding: 14px; box-shadow: 0 28px 70px rgba(0,0,0,.6); text-align: center;
+  }
+  .demo-wrap img { width: 100%; max-width: 390px; border-radius: 14px; display: block; margin: 0 auto; }
+  .demo-cap { margin-top: 10px; font-size: 0.82rem; color: var(--muted); }
+
+  section { padding: 48px 0; }
+  h2 { font-size: 1.8rem; letter-spacing: -0.02em; margin: 0 0 12px; }
+  .sub { color: var(--muted); margin: 0 0 28px; max-width: 66ch; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; }
+  .card h3 { margin: 0 0 8px; font-size: 1.06rem; }
+  .card p { margin: 0; color: var(--muted); font-size: 0.94rem; }
+  .tag { display: inline-block; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--amber); margin-bottom: 8px; }
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  .shot { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px; text-align: center; }
+  .shot img { width: 100%; border-radius: 10px; display: block; }
+  .shot span { display: block; margin-top: 9px; font-size: 0.84rem; color: var(--muted); }
+
+  .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+  .tab {
+    padding: 8px 15px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--muted); font-weight: 600; cursor: pointer; font-size: 0.9rem;
+  }
+  .tab.active { background: rgba(255,158,59,.16); border-color: rgba(255,158,59,.5); color: var(--amber); }
+  .pane { display: none; }
+  .pane.active { display: block; }
+  pre {
+    background: #08080d; border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 18px; overflow-x: auto; font-size: 0.88rem; position: relative;
+  }
+  code { font-family: "JetBrains Mono", "Fira Code", ui-monospace, monospace; }
+  .copy-btn {
+    position: absolute; top: 10px; right: 10px; font-size: 0.76rem; padding: 5px 10px;
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; cursor: pointer;
+  }
+  .copy-btn:hover { border-color: var(--amber); }
+  footer { border-top: 1px solid var(--border); padding: 32px 0 48px; color: var(--muted); font-size: 0.88rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; padding-top: 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <a class="brand" href="#"><span class="orb"></span>QuickPuff</a>
+    <nav>
+      <a href="#features">Features</a>
+      <a href="#gallery">Screenshots</a>
+      <a href="#install">Install</a>
+      <a class="btn" href="https://github.com/Auxxed/quickpuff">GitHub</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <div>
+      <div class="pill">Linux Native · BlueZ · CLI · Waybar · Omarchy</div>
+      <h1>Complete Linux desktop control for Puffco Peak Pro &amp; Proxy.</h1>
+      <p class="lead">
+        Live chamber temperature curves, heat profile tuning, LED color cycles, battery preservation, wear analytics, and local dab history — running locally over BlueZ with zero cloud account, hash-verified dependencies, and a Waybar/CLI interface for any Linux distro.
+      </p>
+      <div class="actions">
+        <a class="btn primary" href="#install">Install on Linux</a>
+        <a class="btn" href="https://github.com/Auxxed/quickpuff/releases/download/v0.9.2/quickpuff-0.9.2-trailer.mp4">Watch 60s Trailer</a>
+        <a class="btn" href="https://github.com/Auxxed/quickpuff">GitHub</a>
+      </div>
+      <div class="disclaimer">
+        Unofficial open-source project, not affiliated with Puffco. Supports Peak Pro (all colorways) and Proxy (experimental); Pivot is not supported.
+      </div>
+    </div>
+    <div class="demo-wrap">
+      <img src="assets/demo.webp" alt="QuickPuff live heat curve, ready animation, and session summary">
+      <div class="demo-cap">Live chamber heat curve, countdown, and session summary straight from Bluetooth telemetry.</div>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>Built for Every Linux Workflow</h2>
+    <p class="sub">One shared <code>quickpuff-daemon</code> holds the Bluetooth connection so your terminal CLI, Waybar module, Omarchy panel, and LAN remotes stay perfectly in sync.</p>
+    <div class="grid">
+      <div class="card">
+        <div class="tag">Universal Linux</div>
+        <h3>CLI + Streaming Waybar JSON</h3>
+        <p>Run <code>quickpuff watch --waybar</code> on Hyprland, Sway, GNOME, KDE, or any bar. Streams real-time temperature, countdowns, and CSS classes without polling.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Precision Control</div>
+        <h3>Profiles, Boost &amp; Live Heat Curve</h3>
+        <p>Switch profiles, edit exact target temperatures and durations, adjust vapor intensity, trigger boost mid-session, and inspect real-time chamber climb curves.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Lighting</div>
+        <h3>Cycles, Theme Sync &amp; Saved Moods</h3>
+        <p>Drive lantern, brightness, stealth mode, multi-color cycles (Fade, Spin, Breathe, Disco, Lava, Confetti), pywal/Omarchy theme matching, and inhale reactions.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Analytics</div>
+        <h3>Local History, Notes &amp; Wear Trends</h3>
+        <p>Track daily/weekly/lifetime counts, attach notes to sessions, spot atomizer heat-up slowdown and battery aging trends, and keep everything private on disk.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Care &amp; Safety</div>
+        <h3>80% Preservation &amp; Cleaning Alerts</h3>
+        <p>Toggle 80% battery preservation, automatic idle battery saver, cleaning interval reminders, fault-log inspection, and hold-to-heat accidental-click protection.</p>
+      </div>
+      <div class="card">
+        <div class="tag">Hardened</div>
+        <h3>875+ Tests &amp; Hash-Locked Deps</h3>
+        <p>Every PyPI wheel is pinned by SHA-256 hash, installs without root into <code>~/.local/share/quickpuff/venv</code>, and runs 875+ automated + Hypothesis property tests.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="gallery">
+    <h2>Panel &amp; Views</h2>
+    <p class="sub">Real captures of the Omarchy panel, live lighting controls, usage analytics, care telemetry, and device diagnostics.</p>
+    <div class="gallery">
+      <div class="shot"><img src="assets/preview.png" alt="Control tab"><span>Control &amp; Colorway Render</span></div>
+      <div class="shot"><img src="assets/control-showtime.png" alt="Showtime and ready shows"><span>Ready Shows &amp; Showtime</span></div>
+      <div class="shot"><img src="assets/lights.png" alt="Lights tab"><span>Lantern &amp; Brightness</span></div>
+      <div class="shot"><img src="assets/lights-cycles.png" alt="Color cycles"><span>Color Cycles &amp; Saved Lights</span></div>
+      <div class="shot"><img src="assets/usage-stats.png" alt="Usage stats"><span>Daily Chart &amp; Streaks</span></div>
+      <div class="shot"><img src="assets/usage-history.png" alt="Usage history"><span>Session History &amp; Notes</span></div>
+      <div class="shot"><img src="assets/care.png" alt="Care tab"><span>Battery Care &amp; Wear</span></div>
+      <div class="shot"><img src="assets/device.png" alt="Device diagnostics"><span>Firmware &amp; Fault Log</span></div>
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p class="sub">Requires Python 3.10+, BlueZ, and systemd — no root privileges required.</p>
+    <div class="tabs">
+      <button class="tab active" onclick="showTab(this,'standalone')">Any Linux (CLI + Waybar)</button>
+      <button class="tab" onclick="showTab(this,'waybar')">Waybar Config</button>
+      <button class="tab" onclick="showTab(this,'omarchy')">Omarchy Bar Plugin</button>
+    </div>
+
+    <div id="standalone" class="pane active">
+      <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code>git clone https://github.com/Auxxed/quickpuff.git
+cd quickpuff
+./install.sh
+
+quickpuff doctor          # verify BlueZ, daemon, and device
+quickpuff scan            # find nearby Peak Pro / Proxy
+quickpuff status          # print current temp, battery, profile</code></pre>
+    </div>
+
+    <div id="waybar" class="pane">
+      <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code>"custom/quickpuff": {
+  "exec": "quickpuff watch --waybar",
+  "return-type": "json",
+  "restart-interval": 5,
+  "on-click": "quickpuff heat stop",
+  "on-click-middle": "quickpuff refresh"
+}</code></pre>
+    </div>
+
+    <div id="omarchy" class="pane">
+      <pre><button class="copy-btn" onclick="copyCode(this)">Copy</button><code>omarchy plugin add https://github.com/Auxxed/quickpuff --enable \
+  &amp;&amp; ~/.config/omarchy/plugins/auxxed.quickpuff/install.sh</code></pre>
+    </div>
+  </section>
+
+  <footer>
+    <span>QuickPuff — Unofficial open-source Linux controller for Puffco Peak Pro &amp; Proxy</span>
+    <span><a href="https://github.com/Auxxed/quickpuff">github.com/Auxxed/quickpuff</a></span>
+  </footer>
+</div>
+<script>
+function showTab(btn, id) {
+  document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.pane').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById(id).classList.add('active');
+}
+function copyCode(btn) {
+  const txt = btn.nextElementSibling.textContent;
+  navigator.clipboard.writeText(txt).then(() => {
+    btn.textContent = 'Copied!';
+    setTimeout(() => btn.textContent = 'Copy', 1500);
+  });
+}
+</script>
+</body>
+</html>
