@@ -43,6 +43,7 @@ from .moods import MAX_COLORS as MAX_CYCLE_COLORS
 from .moods import normalize_style, surprise_pick
 from . import saved_lights
 from .presence import SeatPresence
+from .tasks import spawn
 from .product_info import FAMILY_NAMES, family_of
 from .utils import PuffcoUtils, clamp_byte
 from .vapor import snap as snap_vapor
@@ -849,8 +850,6 @@ class QuickPuffDaemon:
             return
 
         def _after_drop():
-            # _spawn, not create_task: the loop keeps only weak references, so
-            # a bare task here can be collected before the status goes out.
             self._spawn(self._broadcast_event("status", self.status))
             if self._want_connected and self._auto_reconnect:
                 self._schedule_reconnect()
@@ -924,7 +923,7 @@ class QuickPuffDaemon:
                     base = next_backoff(base)
                     misses = misses + 1 if peak_not_found(exc) else 0
 
-        self._reconnect_task = asyncio.create_task(_retry())
+        self._reconnect_task = spawn(_retry())
 
     async def _broadcast(self, payload: dict) -> None:
         blob = (json.dumps(payload, default=str) + "\n").encode("utf-8")
@@ -1135,11 +1134,11 @@ class QuickPuffDaemon:
                 faults.save_cache(cache)
             return {"faults": found, "read": max(0, end - start)}
 
-    def _spawn(self, coro) -> None:
-        # The loop only holds weak references to tasks.
-        task = asyncio.create_task(coro)
+    def _spawn(self, coro) -> asyncio.Task:
+        task = spawn(coro)
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
+        return task
 
     async def _sync_usage_safe(self, delay: float = 0.0) -> None:
         if delay:
@@ -1306,7 +1305,7 @@ class QuickPuffDaemon:
                         self._on_ble_drop()
                         return
 
-        self._poll_task = asyncio.create_task(_loop())
+        self._poll_task = spawn(_loop())
 
     def _stop_poll(self) -> None:
         if self._poll_task:
@@ -1347,9 +1346,7 @@ class QuickPuffDaemon:
     def _schedule_saver_sleep(self) -> None:
         if self._saver_sleep_task and not self._saver_sleep_task.done():
             return
-        self._saver_sleep_task = asyncio.create_task(self._run_saver_sleep())
-        self._tasks.add(self._saver_sleep_task)
-        self._saver_sleep_task.add_done_callback(self._tasks.discard)
+        self._saver_sleep_task = self._spawn(self._run_saver_sleep())
 
     async def _run_saver_sleep(self) -> None:
         try:
@@ -1422,7 +1419,7 @@ class QuickPuffDaemon:
         )
         log.info("Battery saver: resting the Peak at %s%% battery", self.status.get("battery"))
         if not self._rest_task or self._rest_task.done():
-            self._rest_task = asyncio.create_task(self._rest_loop())
+            self._rest_task = spawn(self._rest_loop())
         await self._broadcast_event("status", self.status)
 
     def _end_rest(self) -> None:
@@ -1631,7 +1628,7 @@ class QuickPuffDaemon:
     def _wake_soon(self) -> None:
         if self._wake_task and not self._wake_task.done():
             return
-        self._wake_task = asyncio.create_task(self._wake_quietly())
+        self._wake_task = spawn(self._wake_quietly())
 
     async def _wake_quietly(self) -> None:
         try:
@@ -1657,7 +1654,7 @@ class QuickPuffDaemon:
         for seconds, and the panel's status checks timed out behind it."""
         self._profiles_dirty_at = time.monotonic()
         if not self._profile_refresh_task or self._profile_refresh_task.done():
-            self._profile_refresh_task = asyncio.create_task(self._refresh_profiles_when_settled())
+            self._profile_refresh_task = spawn(self._refresh_profiles_when_settled())
         return self.status
 
     async def _refresh_profiles_when_settled(self) -> None:
@@ -2035,7 +2032,7 @@ class QuickPuffDaemon:
         method = cfg.get("ramp_method") if cfg.get("ramp_method") in ramps.METHODS else "boost"
         actions = ramps.plan(steps, float(profile["temp_f"]), method, profile.get("time"))
         if actions:
-            self._ramp_task = asyncio.create_task(self._run_ramp(index, profile, method, actions))
+            self._ramp_task = spawn(self._run_ramp(index, profile, method, actions))
 
     async def _run_ramp(self, index: int, profile: dict[str, Any], method: str, actions: list[dict[str, Any]]) -> None:
         dev = self.device
@@ -2234,7 +2231,7 @@ class QuickPuffDaemon:
     def _keep_listening(self) -> None:
         running = self._listen_task is not None and not self._listen_task.done()
         if self.visualizer and not running:
-            self._listen_task = asyncio.create_task(self._listen())
+            self._listen_task = spawn(self._listen())
 
     async def _ambient_step(self) -> None:
         self._keep_listening()
@@ -2574,7 +2571,7 @@ class QuickPuffDaemon:
         # Asking again while one plays starts over: another take.
         self._cancel_demo_task()
         self._demo = show
-        self._demo_task = asyncio.create_task(self._run_demo(show))
+        self._demo_task = spawn(self._run_demo(show))
         log.info(
             "Demo: %s at %.0f°F, %.0fs preheat and %.0fs session; nothing is sent to the Peak",
             show.name,
@@ -3213,8 +3210,8 @@ class QuickPuffDaemon:
         except Exception as exc:
             log.debug("BlueZ disconnect reasons unavailable: %s", exc)
         self._resume_last_device()
-        self._recap_task = asyncio.create_task(self._recap_loop())
-        self._ambient_task = asyncio.create_task(self._ambient_loop())
+        self._recap_task = spawn(self._recap_loop())
+        self._ambient_task = spawn(self._ambient_loop())
 
     def _clear_stale_socket(self, dir_fd: int) -> None:
         """A daemon that was killed leaves its socket behind: remove that, and
