@@ -26,6 +26,8 @@ from collections.abc import Callable
 from . import bluez
 from .proc import reap
 
+from .tasks import spawn
+
 log = logging.getLogger("quickpuff.presence")
 
 LOGIND = "org.freedesktop.login1"
@@ -57,6 +59,7 @@ class SeatPresence:
         self._bus = None
         self._props = None
         self._lock_task: asyncio.Task | None = None
+        self._refresh_tasks: set[asyncio.Task] = set()
         self._helper = LOCK_HELPER if os.access(LOCK_HELPER, os.X_OK) else None
         self.available = False
         # Until something says otherwise, assume the user is right here.
@@ -68,7 +71,7 @@ class SeatPresence:
         logind = await self._start_logind()
         if self._helper:
             self._screen_locked = await self._read_screen_lock()
-            self._lock_task = asyncio.create_task(self._lock_loop())
+            self._lock_task = spawn(self._lock_loop())
             log.info("Watching the compositor's lock via %s", self._helper)
         elif not logind:
             log.info("No way to tell whether this seat is in use; treating it as occupied")
@@ -168,7 +171,9 @@ class SeatPresence:
             return
         if not ({"Active", "LockedHint"} & (set(changed) | set(invalidated))):
             return
-        asyncio.get_running_loop().create_task(self._refresh_logind())
+        task = spawn(self._refresh_logind())
+        self._refresh_tasks.add(task)
+        task.add_done_callback(self._refresh_tasks.discard)
 
     async def _refresh_logind(self) -> None:
         try:
@@ -211,4 +216,6 @@ class SeatPresence:
         if self._lock_task:
             self._lock_task.cancel()
             self._lock_task = None
+        for task in list(self._refresh_tasks):
+            task.cancel()
         await self._stop_logind()
