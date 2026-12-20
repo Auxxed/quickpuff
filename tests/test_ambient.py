@@ -2,9 +2,13 @@
 rules for fetching art, and the daemon keeping the lantern on them."""
 
 import asyncio
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
 from pathlib import Path
+import struct
+import subprocess
+import threading
 
 import pytest
 
@@ -146,12 +150,205 @@ def test_art_from_anywhere_else_is_left_alone(url, monkeypatch):
     assert ambient.fetch_art(url) is None
 
 
+def _sample_bmp() -> bytes:
+    # Minimal 26-byte BMP header with BITMAPINFOHEADER (40)
+    return b"BM" + b"\x00" * 12 + struct.pack("<I", 40) + b"\x00" * 8
+
+
 def test_local_art_is_read_but_not_through_a_symlink(tmp_path):
     cover = tmp_path / "cover.jpg"
-    cover.write_bytes(b"jpegbytes")
-    assert ambient.fetch_art(cover.as_uri()) == b"jpegbytes"
+    jpeg = b"\xff\xd8\xff\xe0jpegbytes"
+    cover.write_bytes(jpeg)
+    assert ambient.fetch_art(cover.as_uri()) == jpeg
     os.symlink(cover, tmp_path / "link.jpg")
     assert ambient.fetch_art((tmp_path / "link.jpg").as_uri()) is None
+
+
+@pytest.mark.parametrize("payload,expected", [
+    (b"\x89PNG\r\n\x1a\nrest", ("png_pipe", "png")),
+    (b"\xff\xd8\xff\xe0rest", ("jpeg_pipe", "mjpeg")),
+    (b"RIFF\x10\x00\x00\x00WEBPVP8 ", ("webp_pipe", "webp")),
+    (b"GIF87a\x01\x00\x01\x00", ("gif", "gif")),
+    (b"GIF89a\x01\x00\x01\x00", ("gif", "gif")),
+    (_sample_bmp(), ("bmp_pipe", "bmp")),
+])
+def test_image_format_recognises_safe_raster_formats(payload, expected):
+    assert ambient.image_format(payload) == expected
+
+
+@pytest.mark.parametrize("payload", [
+    b"",
+    b"plain text",
+    b"#EXTM3U\n#EXT-X-VERSION:3\nfile:///etc/passwd\n",
+    b"ffconcat version 1.0\nfile '/etc/passwd'\n",
+    b'<svg xmlns="http://www.w3.org/2000/svg"><image href="file:///etc/passwd"/></svg>',
+    b'<?xml version="1.0"?><MPD/>',
+    b"<html><body>not an image</body></html>",
+    b"RIFF\x10\x00\x00\x00AVI LIST",
+    b"RIFF\x10\x00\x00\x00WAVEfmt ",
+    b"BMshort",
+    b"BM" + b"\x00" * 12 + struct.pack("<I", 999) + b"\x00" * 8,
+    b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00",
+])
+def test_image_format_refuses_non_image_and_playlist_payloads(payload):
+    assert ambient.image_format(payload) is None
+
+
+@pytest.mark.parametrize("payload", [
+    b"#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:1,\nfile:///etc/passwd\n",
+    b"ffconcat version 1.0\nfile '/etc/passwd'\n",
+    b'<svg xmlns="http://www.w3.org/2000/svg"><image href="http://127.0.0.1/x"/></svg>',
+    b"not an image",
+])
+def test_fetch_art_refuses_local_non_image_disguised_as_jpg(tmp_path, payload):
+    cover = tmp_path / "cover.jpg"
+    cover.write_bytes(payload)
+    assert ambient.fetch_art(cover.as_uri()) is None
+
+
+def test_fetch_art_refuses_nul_in_file_url():
+    assert ambient.fetch_art("file:///tmp/cover%00.jpg") is None
+
+
+def test_fetch_art_https_verifies_image_magic_bytes(monkeypatch):
+    class FakeResp:
+        status = 200
+
+        def __init__(self, body):
+            self._body = body
+
+        def read(self, n=-1):
+            return self._body[:n] if n >= 0 else self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    body = {"data": b"#EXTM3U\nhttp://127.0.0.1/ssrf\n"}
+
+    class FakeOpener:
+        def open(self, req, timeout=None):
+            return FakeResp(body["data"])
+
+    monkeypatch.setattr(ambient.urllib.request, "build_opener", lambda *a: FakeOpener())
+    assert ambient.fetch_art("https://i.scdn.co/image/cover.jpg") is None
+    body["data"] = b"\x89PNG\r\n\x1a\nvalidpng"
+    assert ambient.fetch_art("https://i.scdn.co/image/cover.jpg") == body["data"]
+
+
+@pytest.mark.parametrize("payload,demuxer,codec", [
+    (b"\x89PNG\r\n\x1a\nrest", "png_pipe", "png"),
+    (b"\xff\xd8\xff\xe0rest", "jpeg_pipe", "mjpeg"),
+    (b"RIFF\x10\x00\x00\x00WEBPVP8 ", "webp_pipe", "webp"),
+    (b"GIF89a\x01\x00\x01\x00", "gif", "gif"),
+    (_sample_bmp(), "bmp_pipe", "bmp"),
+])
+def test_thumbnail_locks_ffmpeg_protocol_format_and_codec(monkeypatch, payload, demuxer, codec):
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = argv
+        seen["kwargs"] = kwargs
+        return 0, b"\xaa" * (ambient.THUMB * ambient.THUMB * 3)
+
+    monkeypatch.setattr(ambient, "run_bounded", fake_run)
+    out = ambient.thumbnail(payload)
+    assert out == b"\xaa" * (ambient.THUMB * ambient.THUMB * 3)
+    argv = seen["argv"]
+    in_idx = argv.index("-i")
+    assert argv[in_idx + 1] == "pipe:0"
+    assert "-nostdin" in argv[:in_idx]
+    assert argv[argv.index("-protocol_whitelist") + 1] == "pipe"
+    assert argv.index("-protocol_whitelist") < in_idx
+    assert argv[argv.index("-format_whitelist") + 1] == demuxer
+    assert argv.index("-format_whitelist") < in_idx
+    assert argv[argv.index("-codec_whitelist") + 1] == codec
+    assert argv.index("-codec_whitelist") < in_idx
+    assert argv[argv.index("-f") + 1] == demuxer
+    assert argv.index("-f") < in_idx
+    assert argv[argv.index("-max_pixels") + 1] == str(ambient.ART_MAX_PIXELS)
+    assert argv.index("-max_pixels") < in_idx
+    assert "-an" in argv and "-sn" in argv and "-dn" in argv
+
+
+@pytest.mark.parametrize("bad", [
+    b"",
+    b"#EXTM3U\n#EXT-X-VERSION:3\nfile:///etc/passwd\n",
+    b"ffconcat version 1.0\nfile 'preview.png'\n",
+    b'<svg xmlns="http://www.w3.org/2000/svg"/>',
+    b"\x89PNG\r\n\x1a\n" + b"\x00" * ambient.ART_MAX_BYTES,
+])
+def test_thumbnail_refuses_bad_or_oversized_input_without_running_ffmpeg(monkeypatch, bad):
+    monkeypatch.setattr(ambient, "run_bounded", lambda *a, **k: pytest.fail("ffmpeg must not run"))
+    assert ambient.thumbnail(bad) is None
+
+
+HAS_FFMPEG = Path(ambient.FFMPEG).exists()
+
+
+def _encode_sample_image(tmp_path: Path, ext: str, color: str = "red") -> bytes:
+    out_path = tmp_path / f"sample.{ext}"
+    subprocess.run(
+        [
+            ambient.FFMPEG, "-nostdin", "-y", "-v", "error",
+            "-f", "lavfi", "-i", f"color=c={color}:s=16x16:d=0.04",
+            "-frames:v", "1", str(out_path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return out_path.read_bytes()
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg not installed")
+@pytest.mark.parametrize("ext", ["png", "jpg", "webp", "gif", "bmp"])
+def test_thumbnail_real_ffmpeg_decodes_all_allowed_formats(tmp_path, ext):
+    data = _encode_sample_image(tmp_path, ext, color="red")
+    thumb = ambient.thumbnail(data)
+    assert thumb is not None
+    assert len(thumb) == ambient.THUMB * ambient.THUMB * 3
+    palette = ambient.art_palette(thumb)
+    assert palette and (hue(palette[0]) < 45 or hue(palette[0]) > 340)
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg not installed")
+def test_thumbnail_real_ffmpeg_blocks_playlists_concat_and_polyglots(tmp_path):
+    secret = tmp_path / "secret.png"
+    secret.write_bytes(_encode_sample_image(tmp_path, "png", color="blue"))
+
+    hits = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            hits.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        payloads = [
+            f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\nhttp://127.0.0.1:{port}/hls\n#EXT-X-ENDLIST\n".encode(),
+            f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\nfile://{secret}\n#EXT-X-ENDLIST\n".encode(),
+            f"ffconcat version 1.0\nfile '{secret}'\n".encode(),
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><image href="http://127.0.0.1:{port}/svg" width="32" height="32"/></svg>'.encode(),
+            # Polyglots with valid raster headers followed by playlist/concat directives:
+            b"\x89PNG\r\n\x1a\n#EXTM3U\nhttp://127.0.0.1:" + str(port).encode() + b"/poly-png\n",
+            b"\xff\xd8\xff\xe0ffconcat version 1.0\nfile '" + str(secret).encode() + b"'\n",
+        ]
+        for payload in payloads:
+            assert ambient.thumbnail(payload) is None
+        assert hits == []
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_known_hosts_include_suffixes():
@@ -260,3 +457,40 @@ def test_a_resting_peak_is_never_woken_for_it(tmp_path, state):
     d._resting = True
     step(d)
     assert peak.lights == []
+
+
+def test_music_palette_never_sends_non_image_art_to_thumbnail(tmp_path, monkeypatch):
+    cover = tmp_path / "cover.jpg"
+    cover.write_bytes(b"#EXTM3U\n#EXT-X-VERSION:3\nfile:///etc/passwd\n")
+    peak = LanternPeak()
+    d = daemon(tmp_path, peak)
+    d._session_bus = object()
+
+    async def fake_now_playing(_bus):
+        return {"art": cover.as_uri(), "track": "Artist — Song"}
+
+    monkeypatch.setattr(ambient, "now_playing", fake_now_playing)
+    monkeypatch.setattr(ambient, "thumbnail", lambda _img: pytest.fail("thumbnail must not run"))
+    assert asyncio.run(d._music_palette()) == (None, "Artist — Song")
+
+    # Even if fetch_art somehow yielded unvalidated bytes, daemon still refuses before thumbnail.
+    d._art_seen = ("", None)
+    monkeypatch.setattr(ambient, "fetch_art", lambda _url: b"ffconcat version 1.0\nfile '/etc/passwd'\n")
+    assert asyncio.run(d._music_palette()) == (None, "Artist — Song")
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="ffmpeg not installed")
+def test_music_palette_decodes_valid_local_cover_art(tmp_path, monkeypatch):
+    cover = tmp_path / "cover.png"
+    cover.write_bytes(_encode_sample_image(tmp_path, "png", color="red"))
+    peak = LanternPeak()
+    d = daemon(tmp_path, peak)
+    d._session_bus = object()
+
+    async def fake_now_playing(_bus):
+        return {"art": cover.as_uri(), "track": "Artist — Red"}
+
+    monkeypatch.setattr(ambient, "now_playing", fake_now_playing)
+    colors, track = asyncio.run(d._music_palette())
+    assert track == "Artist — Red"
+    assert colors and (hue(colors[0]) < 45 or hue(colors[0]) > 340)

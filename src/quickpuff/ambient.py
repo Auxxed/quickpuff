@@ -10,8 +10,10 @@ pywal's colors.json, read with the same bounded, no-symlink read as
 QuickPuff's own files. Album art comes from the
 media player over MPRIS: a file the player wrote locally, or an image on one
 of a few known cover-art hosts, fetched over HTTPS with no redirects and a
-size cap. It's decoded to a tiny thumbnail by ffmpeg (run bounded, fed through
-stdin) and never stored.
+size cap. Only recognised static raster images (PNG, JPEG, WebP, GIF, BMP)
+are accepted; ffmpeg decodes them over stdin with its protocol, demuxer, and
+decoder whitelists locked to that single pipe and image format, and never
+stores them.
 """
 
 from __future__ import annotations
@@ -33,9 +35,12 @@ FFMPEG = "/usr/bin/ffmpeg"
 THEME_MAX_BYTES = 64 * 1024
 HEX_COLOR = re.compile(r"#[0-9a-fA-F]{6}")
 ART_MAX_BYTES = 4 * 1024 * 1024
+ART_MAX_PIXELS = 64 * 1024 * 1024
 ART_TIMEOUT_S = 6.0
 THUMB = 24
 MAX_COLORS = 3
+# BMP DIB header sizes from BITMAPCOREHEADER (12) through BITMAPV5HEADER (124).
+_BMP_DIB_SIZES = (12, 40, 52, 56, 108, 124)
 # Cover art from players that only hand out a web address (Spotify, YouTube
 # in a browser, Apple Music, Tidal, Deezer, SoundCloud). Anything else is
 # left alone.
@@ -207,22 +212,47 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def image_format(data: bytes) -> tuple[str, str] | None:
+    """(ffmpeg demuxer, decoder) for a recognised static raster image, or None.
+
+    Only plain raster formats that cannot reference external files or network
+    resources are accepted. Playlists, concat scripts, SVG, container formats,
+    and arbitrary bytes are refused before ffmpeg is ever started.
+    """
+    if not isinstance(data, (bytes, bytearray, memoryview)):
+        return None
+    head = bytes(data[:32])
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ("png_pipe", "png")
+    if head.startswith(b"\xff\xd8\xff"):
+        return ("jpeg_pipe", "mjpeg")
+    if len(head) >= 12 and head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ("webp_pipe", "webp")
+    if head.startswith((b"GIF87a", b"GIF89a")):
+        return ("gif", "gif")
+    if len(head) >= 26 and head[:2] == b"BM" and int.from_bytes(head[14:18], "little") in _BMP_DIB_SIZES:
+        return ("bmp_pipe", "bmp")
+    return None
+
+
 def fetch_art(url: str) -> bytes | None:
     """The bytes of a player's cover art: a local file it wrote, or an image on
-    a known cover-art host over HTTPS. None for anything else, anything over
-    ART_MAX_BYTES, or a failure. Blocking: run it off the event loop."""
+    a known cover-art host over HTTPS, verified to be a supported raster image.
+    None for anything else, anything over ART_MAX_BYTES, or a failure.
+    Blocking: run it off the event loop."""
     try:
         parts = urllib.parse.urlsplit(url)
     except ValueError:
         return None
     if parts.scheme == "file":
         path = urllib.parse.unquote(parts.path)
-        if parts.netloc not in ("", "localhost") or not path.startswith("/"):
+        if parts.netloc not in ("", "localhost") or not path.startswith("/") or "\x00" in path:
             return None
         try:
-            return read_bytes_bounded(Path(path), ART_MAX_BYTES)
+            data = read_bytes_bounded(Path(path), ART_MAX_BYTES)
         except RefusedFile:
             return None
+        return data if data and image_format(data) is not None else None
     if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
         return None
     if not parts.hostname or not _art_host_ok(parts.hostname):
@@ -236,15 +266,39 @@ def fetch_art(url: str) -> bytes | None:
             data = resp.read(ART_MAX_BYTES + 1)
     except (OSError, ValueError):
         return None
-    return data if 0 < len(data) <= ART_MAX_BYTES else None
+    return data if 0 < len(data) <= ART_MAX_BYTES and image_format(data) is not None else None
 
 
 def thumbnail(image: bytes) -> bytes | None:
-    """A THUMB x THUMB RGB thumbnail of an image, decoded by ffmpeg."""
+    """A THUMB x THUMB RGB thumbnail of a verified raster image, decoded by
+    ffmpeg locked to stdin pipe and the sniffed image demuxer and decoder."""
+    if not image or len(image) > ART_MAX_BYTES:
+        return None
+    fmt = image_format(image)
+    if fmt is None:
+        return None
+    demuxer, codec = fmt
     code, out = run_bounded(
-        [FFMPEG, "-v", "error", "-i", "pipe:0", "-frames:v", "1", "-vf", f"scale={THUMB}:{THUMB}:flags=area",
-         "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"],
-        timeout=8.0, max_bytes=THUMB * THUMB * 3 + 16, stdin_bytes=image, text=False,
+        [
+            FFMPEG,
+            "-nostdin",
+            "-v", "error",
+            "-protocol_whitelist", "pipe",
+            "-format_whitelist", demuxer,
+            "-codec_whitelist", codec,
+            "-max_pixels", str(ART_MAX_PIXELS),
+            "-f", demuxer,
+            "-i", "pipe:0",
+            "-an", "-sn", "-dn",
+            "-frames:v", "1",
+            "-vf", f"scale={THUMB}:{THUMB}:flags=area",
+            "-f", "rawvideo", "-pix_fmt", "rgb24",
+            "pipe:1",
+        ],
+        timeout=8.0,
+        max_bytes=THUMB * THUMB * 3 + 16,
+        stdin_bytes=image,
+        text=False,
     )
     return out if code == 0 and len(out) == THUMB * THUMB * 3 else None
 

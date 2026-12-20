@@ -2179,7 +2179,11 @@ class QuickPuffDaemon:
         url = playing["art"]
         if url != self._art_seen[0]:
             image = await asyncio.to_thread(ambient.fetch_art, url)
-            thumb = await asyncio.to_thread(ambient.thumbnail, image) if image else None
+            thumb = (
+                await asyncio.to_thread(ambient.thumbnail, image)
+                if image and ambient.image_format(image) is not None
+                else None
+            )
             self._art_seen = (url, ambient.art_palette(thumb) if thumb else None)
         return self._art_seen[1], playing["track"]
 
