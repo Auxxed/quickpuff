@@ -249,6 +249,8 @@ class PuffcoBLE:
         from . import bluez
 
         found: dict[str, dict[str, str]] = {}
+        if problem := await bluez.radio_problem():
+            raise bluez.RadioOff(problem)
         discovered = await BleakScanner.discover(
             timeout=timeout, return_adv=True, **await bluez.bleak_args()
         )
@@ -404,6 +406,9 @@ class PuffcoBLE:
 
         self._loop = asyncio.get_running_loop()
         last_error: Exception | None = None
+        # With the adapter off every try fails the same way, three times over.
+        if problem := await bluez.radio_problem():
+            raise bluez.RadioOff(problem)
         agent = PairingAgent()
         try:
             await agent.start()

@@ -92,6 +92,36 @@ async def list_adapters() -> list[dict]:
     return found
 
 
+class RadioOff(ConnectionError):
+    """No powered Bluetooth adapter to reach the Peak with."""
+
+
+async def radio_problem() -> str:
+    """Why no connect can work right now, or "" if one might.
+
+    This only asks BlueZ, so it costs the radio nothing. Anything that can't
+    be read counts as fine: the connect itself then says what is wrong.
+    """
+    global _adapter_path
+    try:
+        found = await list_adapters()
+    except Exception as exc:
+        log.debug("adapter power check failed: %r", exc)
+        return ""
+    powered = {a["name"]: a["powered"] for a in found}
+    want = _normalize(str(load_config().get("adapter") or "")).rsplit("/", 1)[-1]
+    if _adapter_path and not powered.get(_adapter_path.rsplit("/", 1)[-1]):
+        # Chosen while it was on; pick again when something is.
+        _adapter_path = None
+    if not found:
+        return "No Bluetooth adapter found on this computer. Plug one in or enable it, then try again."
+    if want and want not in powered:
+        return f"Bluetooth adapter {want} isn't there. Plug it back in, or run quickpuff doctor."
+    if not (powered[want] if want else any(powered.values())):
+        return "Bluetooth is off on this computer. Turn it on and try again."
+    return ""
+
+
 async def adapter_path(bus=None) -> str:
     """Resolve the adapter object path once, then remember it.
 

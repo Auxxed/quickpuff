@@ -173,6 +173,9 @@ RECONNECT_BACKOFF_CEILING_S = 60.0
 # every ABSENT_BACKOFF_S. Pressing Connect still tries at once.
 ABSENT_AFTER_MISSES = 5
 ABSENT_BACKOFF_S = 600.0
+# With Bluetooth switched off no try can work (seen live: 2900 failed rounds
+# in a week), so wait for the adapter instead, asking BlueZ this often.
+RADIO_CHECK_S = 5.0
 # Running a QuickPuff command claims the Peak for this machine: strikes clear,
 # and a seat logind calls away still counts as in use for this long.
 CLAIM_WINDOW_S = 120.0
@@ -687,6 +690,7 @@ class QuickPuffDaemon:
             "operating_state": "Disconnected",
             "operating_state_id": -1,
             "handed_off": False,
+            "bluetooth_off": False,
             "heater_temp_c": None,
             "heater_temp_f": None,
             "state_elapsed_s": None,
@@ -919,12 +923,42 @@ class QuickPuffDaemon:
                 try:
                     await self._connect(self._connect_name, self._connect_mac)
                     return
+                except bluez.RadioOff as exc:
+                    log.info("Reconnect waiting: %s", exc)
+                    await self._wait_for_radio()
+                    # Back on: try promptly, with nothing held against the Peak.
+                    base = 2.0
+                    misses = 0
                 except Exception as exc:
                     log.warning("Reconnect failed: %s", exc)
                     base = next_backoff(base)
                     misses = misses + 1 if peak_not_found(exc) else 0
 
         self._reconnect_task = spawn(_retry())
+
+    async def _wait_for_radio(self) -> None:
+        """Sit out a switched-off adapter, from inside the reconnect task."""
+        me = asyncio.current_task()
+        # Counts as waiting, not mid-connect: a drop may start the task over.
+        self._reconnect_waiting = me
+        self.status["bluetooth_off"] = True
+        try:
+            await self._broadcast_event("status", self.status)
+            while (
+                self._want_connected
+                and not self._resting
+                and not self._yielded
+                and not (self.device and self.device.is_connected)
+            ):
+                await asyncio.sleep(RADIO_CHECK_S)
+                if not await bluez.radio_problem():
+                    log.info("Bluetooth is back; reconnecting")
+                    break
+        finally:
+            if self._reconnect_waiting is me:
+                self._reconnect_waiting = None
+            self.status["bluetooth_off"] = False
+        await self._broadcast_event("status", self.status)
 
     async def _broadcast(self, payload: dict) -> None:
         blob = (json.dumps(payload, default=str) + "\n").encode("utf-8")
@@ -1043,6 +1077,7 @@ class QuickPuffDaemon:
         self._end_rest()
         self._yielded = False
         self.status["handed_off"] = False
+        self.status["bluetooth_off"] = False
         # A start charge from the last link may belong to a session that went
         # on without us, or to another Peak; better none than a wrong one.
         self._battery_at_start = None

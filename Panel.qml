@@ -189,6 +189,8 @@ Panel {
   readonly property bool resting: !connected && statusData.resting === true
   // Handoff gave the Peak to another computer; Connect takes it back.
   readonly property bool handedOff: !connected && !resting && statusData.handed_off === true
+  // The daemon is sitting out a switched-off adapter; it reconnects by itself.
+  readonly property bool bluetoothOff: !connected && !resting && !handedOff && statusData.bluetooth_off === true
   readonly property var profiles: statusData.profiles || []
   readonly property bool hasProfiles: connected && profiles.length > 0
 
@@ -381,7 +383,7 @@ Panel {
   // The Peak refuses to heat near 5%; warn a little before that.
   readonly property bool lowHeatBattery: connected && !pluggedIn && Number(statusData.battery) <= 10
   readonly property string metaLabel: {
-    if (!connected) return needsSetup ? "Setup needed" : (resting ? "Resting" : (handedOff ? "On another computer" : (connecting ? "Connecting…" : "Disconnected")))
+    if (!connected) return needsSetup ? "Setup needed" : (resting ? "Resting" : (handedOff ? "On another computer" : (connecting ? "Connecting…" : (bluetoothOff ? "Bluetooth off" : "Disconnected"))))
     // The target is on the profile line below while it heats; this line
     // keeps to the state.
     var s = String(statusData.operating_state || "Connected")
@@ -1547,6 +1549,7 @@ Panel {
       if (resting) return "Napped to save battery"
       if (handedOff) return "Hanging out with another computer"
       if (connecting) return "Reaching out to your " + kind + "…"
+      if (bluetoothOff) return "Waiting for Bluetooth"
       return "Asleep. Wake it up to say hi"
     }
     if (preheating) return "Warming up, hang tight"
@@ -1963,8 +1966,16 @@ Panel {
     id: scanProc
     maxBytes: 65536
     timeoutMs: 20000
-    onDone: function(ok, code, out) {
+    onDone: function(ok, code, out, err) {
       root.scanning = false
+      // A failed search found nothing for a reason (Bluetooth off, say):
+      // show that reason instead of "Nothing found".
+      var why = ok ? "" : Plain.plain(String(err || "").trim().split("\n").pop(), 200).trim()
+      if (why !== "") {
+        root.connectError = why
+        root.nearbyPeaks = null
+        return
+      }
       var result = null
       if (ok) {
         try { result = JSON.parse(out) } catch (e) {}
@@ -2620,6 +2631,9 @@ Panel {
                   ? ""
                   : root.handedOff
                     ? "Another computer running QuickPuff has the " + root.kind + ". Take it back to use it here; that computer will let go and pick it up again when you return to it."
+                    : root.bluetoothOff
+                    // A failed Connect or search has already said so above.
+                    ? (root.connectMessage !== "" ? "" : "Bluetooth is off on this computer. Turn it on and QuickPuff reconnects by itself.")
                     : "Wake the " + root.kind + " and keep it close to this computer. Disconnect the phone app first; the device accepts one connection at a time."
               color: root.dim
               font.family: root.fontFamily

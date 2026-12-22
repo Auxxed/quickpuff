@@ -133,10 +133,17 @@ class FakeClient:
 
 
 def connect_with(monkeypatch, bonded):
+    from quickpuff import bluez
     from quickpuff.ble import PuffcoBLE
 
     FakeAgent.instances.clear()
     monkeypatch.setattr(agent_module, "PairingAgent", FakeAgent)
+
+    async def radio_on():
+        return ""
+
+    # Not this computer's real adapter, which may be switched off.
+    monkeypatch.setattr(bluez, "radio_problem", radio_on)
     ble = PuffcoBLE(device_mac=PEAK)
 
     async def gatt(address):

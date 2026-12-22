@@ -212,6 +212,8 @@ def print_status(data: dict, as_json: bool, units: str | None = None) -> None:
             print(f"Switched off ({data.get('battery')}% at the last check); switch it on to reconnect")
         elif data.get("resting"):
             print(f"Resting to save battery ({data.get('battery')}% at the last check); reconnecting now")
+        elif data.get("bluetooth_off"):
+            print("Disconnected: Bluetooth is off on this computer")
         else:
             print("Disconnected")
         return
@@ -402,6 +404,8 @@ def waybar_json(data: dict) -> str:
         if temp:
             text = f"{temp}  {battery_text}"
     tooltip = state if not connected else f"{state} · {battery_text} · {temp}".strip(" ·")
+    if not connected and data.get("bluetooth_off"):
+        tooltip = "Bluetooth is off"
     if resting:
         tooltip = f"Resting to save battery · {battery_text} at the last check"
         if data.get("powered_off"):
